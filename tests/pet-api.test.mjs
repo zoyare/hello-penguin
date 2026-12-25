@@ -534,20 +534,52 @@ await test("隐私回归：访客最终状态仍无聊天、日志可见", async
   assert.ok(owner.state.chat.some((m) => m.text === "回档测试"), "主人仍能看到聊天记录");
 });
 
-await test("AI 聊天注入最新学习日志：能答出生与学习内容", async () => {
+await test("聊天延迟优化：日志/出生问题本地快速路径不调 DeepSeek，AI 问题只注入相关日志", async () => {
   row.state.logs = [
     { id: 1, date: "2026-12-25", title: "小企鹅的诞生", body: "12.25日20：00出生啦！！！", tags: "", checkText: "" },
     { id: 2, date: "2026-12-28", title: "Python 函数", body: "空白重写了任务管理器", tags: "Python", checkText: "" },
   ];
+  const callsBefore = deepseekCalls;
+  const t0 = Date.now();
   const res = await actionRoute.POST(req("/api/pet/action", {
     method: "POST", headers: { cookie: ownerCookie },
     body: { action: "chatCommand", args: { text: "你什么时候出生的？我最近学了什么？" } },
   }));
+  const elapsed = Date.now() - t0;
   assert.equal(res.status, 200);
-  assert.match(lastDeepseekBody, /小企鹅的诞生/, "系统提示应含日志标题");
-  assert.match(lastDeepseekBody, /20：00出生/, "系统提示应含日志正文");
-  assert.match(lastDeepseekBody, /Python 函数/);
-  assert.match(lastDeepseekBody, /空白重写/);
+  const data = await res.json();
+  assert.match(data.result.reply, /小企鹅的诞生|20：00出生/);
+  assert.equal(deepseekCalls, callsBefore, "本地快速路径不得调用 DeepSeek");
+  assert.ok(elapsed < 1000, `本地快速路径应 1 秒内，实际 ${elapsed}ms`);
+  // 解释类问题仍走 AI，且提示只注入相关日志、参数精简
+  const aiRes = await actionRoute.POST(req("/api/pet/action", {
+    method: "POST", headers: { cookie: ownerCookie },
+    body: { action: "chatCommand", args: { text: "解释一下 Python 函数为什么要空白重写" } },
+  }));
+  assert.equal(aiRes.status, 200);
+  assert.equal(deepseekCalls, callsBefore + 1);
+  assert.match(lastDeepseekBody, /Python 函数/, "相关日志应注入");
+  assert.match(lastDeepseekBody, /"max_tokens":280/);
+  assert.ok(lastDeepseekBody.length < 6000, "提示应精简");
+});
+
+await test("成就徽章：访客可看徽章墙，写操作解锁庆祝且不重复", async () => {
+  const visitor = await (await stateRoute.GET(req("/api/pet/state"))).json();
+  assert.ok(Array.isArray(visitor.state.badges) && visitor.state.badges.length >= 13, "访客可看徽章墙");
+  assert.deepEqual(visitor.state.chat, [], "访客仍无聊天");
+  row.state.checkins = [];
+  row.state.badges = {};
+  const first = await actionRoute.POST(req("/api/pet/action", {
+    method: "POST", headers: syncHeaders, body: { action: "checkin", args: {} },
+  }));
+  const firstData = await first.json();
+  assert.ok(firstData.result.newBadges?.some((b) => b.id === "first-checkin"), "首次打卡应解锁徽章");
+  assert.ok(row.state.badges["first-checkin"], "解锁记录应存 Store");
+  const again = await actionRoute.POST(req("/api/pet/action", {
+    method: "POST", headers: syncHeaders, body: { action: "checkin", args: {} },
+  }));
+  const againData = await again.json();
+  assert.ok(!againData.result.newBadges?.length, "重复打卡不重复庆祝");
 });
 
 await test("复习自测奖励：访客不能领、主人每日上限3次、attemptId幂等防刷", async () => {

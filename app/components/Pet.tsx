@@ -9,6 +9,7 @@ import {
 
 const FIELDS: any = { renamePet: { name: {} }, chat: { text: {} } };
 import { FOODS_UI, PLAYS_UI } from "./content";
+import { BadgeWall } from "./Badges";
 import { penguinMain, penguinSmall } from "./penguin-assets";
 
 
@@ -352,7 +353,18 @@ export function Pet({ state }: { state: State }) {
   };
 
   /* ---------- actions ---------- */
-  const handleResult = useCallback((r: { ok: boolean; message: string; say: string; leveled: boolean; pet: State["pet"]; effect?: string[]; anim?: string }, kind: string, alreadyAnimated = false) => {
+  const celebratedBadges = useRef<Set<string>>(new Set());
+  const celebrateBadges = useCallback((newBadges?: { id: string; name: string; emoji: string }[]) => {
+    const fresh = (newBadges ?? []).filter((b) => !celebratedBadges.current.has(b.id));
+    if (!fresh.length) return;
+    fresh.forEach((b) => celebratedBadges.current.add(b.id));
+    const names = fresh.map((b) => `${b.emoji}「${b.name}」`).join("、");
+    window.setTimeout(() => {
+      say(`🏅 解锁新徽章 ${names}！去徽章墙看看`, 5200);
+      celebrate(true); hearts(); addFloat("🏅", 0);
+    }, 650);
+  }, [say, celebrate, hearts, addFloat]);
+  const handleResult = useCallback((r: { ok: boolean; message: string; say: string; leveled: boolean; pet: State["pet"]; effect?: string[]; anim?: string; newBadges?: { id: string; name: string; emoji: string; unlockedAt?: string }[] }, kind: string, alreadyAnimated = false) => {
     setNotice(r.message);
     if (r.say) say(r.say, kind === "checkin" ? 4600 : 3000);
     if (!alreadyAnimated) triggerAnim(r.anim, r.effect);
@@ -360,14 +372,21 @@ export function Pet({ state }: { state: State }) {
     if (r.ok && kind === "feed" && !alreadyAnimated) { addFloat("♥", 0); window.setTimeout(hearts, 350); }
     if (r.ok && kind === "play" && !alreadyAnimated) hearts();
     if (r.leveled) window.setTimeout(() => { say("升级啦！我变得更厉害了", 3400); hearts(); }, 900);
+    celebrateBadges(r.newBadges);
     // 直接把结果写进缓存，不再整份数据重拉，避免面板闪一下/卡顿
     queryClient.setQueryData<State>(["state"], (old) => old ? {
       ...old,
       pet: { ...r.pet, quizRewardedToday: Math.max(old.pet.quizRewardedToday, r.pet.quizRewardedToday) },
       checkins: kind === "checkin" && r.ok && !old.checkins.includes(r.pet.today)
         ? [...old.checkins, r.pet.today].sort() : old.checkins,
+      badges: r.newBadges?.length
+        ? (old.badges ?? []).map((b) => {
+            const hit = r.newBadges!.find((n) => n.id === b.id);
+            return hit ? { ...b, unlocked: true, progress: b.goal, unlockedAt: hit.unlockedAt ?? b.unlockedAt } : b;
+          })
+        : old.badges,
     } : old);
-  }, [say, celebrate, addFloat, hearts, queryClient, triggerAnim]);
+  }, [say, celebrate, addFloat, hearts, queryClient, triggerAnim, celebrateBadges]);
 
   // 乐观更新：点击瞬间动画+数值先行（同一套核心规则预测），
   // 服务端结果覆盖校准；服务端拒绝或网络失败回滚到点击前快照。
@@ -375,7 +394,7 @@ export function Pet({ state }: { state: State }) {
   // 所有写操作（打卡/喂食/陪玩/睡觉/改名/提醒/专注）统一走这里，
   // 不留零反馈等待；预测被拒也立刻给气泡+提示。
   const optimistic = useCallback(async (
-    predict: (s: State) => { ok: boolean; message: string; say: string; leveled: boolean; pet: State["pet"]; effect?: string[]; anim?: string },
+    predict: (s: State) => { ok: boolean; message: string; say: string; leveled: boolean; pet: State["pet"]; effect?: string[]; anim?: string; newBadges?: { id: string; name: string; emoji: string }[] },
     kind: string,
   ) => {
     await queryClient.cancelQueries({ queryKey: ["state"] });
@@ -396,10 +415,11 @@ export function Pet({ state }: { state: State }) {
         else if (kind === "checkin") { celebrate(true); addFloat("🪙", -30); }
         else if (kind === "sleep") addFloat(r.pet.sleeping ? "💤" : "☀️", 0);
         if (r.leveled) window.setTimeout(() => { say("升级啦！我变得更厉害了", 3400); hearts(); }, 900);
+        celebrateBadges(r.newBadges);
       }
     }
     return { snapshot };
-  }, [queryClient, say, triggerAnim, addFloat, hearts, celebrate]);
+  }, [queryClient, say, triggerAnim, addFloat, hearts, celebrate, celebrateBadges]);
   const rollback = useCallback((ctx: { snapshot?: State } | undefined) => {
     if (ctx?.snapshot) queryClient.setQueryData<State>(["state"], ctx.snapshot);
   }, [queryClient]);
@@ -828,6 +848,13 @@ export function Pet({ state }: { state: State }) {
               </div>
 
               <div className="mt-3 rounded-2xl bg-[var(--surface2)] px-3 py-3">
+                <h3 className="font-extrabold">🏅 成就徽章</h3>
+                <div className="mt-1">
+                  <BadgeWall badges={state.badges ?? []} compact />
+                </div>
+              </div>
+
+              <div className="mt-3 rounded-2xl bg-[var(--surface2)] px-3 py-3">
                 <h3 className="font-extrabold">学习提醒</h3>
                 <p className="text-[13px] text-[var(--dim)]">每天到这个时间还没打卡，我就冒出来喊你开始学习（页面开着时）。</p>
                 <div className="mt-2 flex items-center gap-2">
@@ -912,8 +939,21 @@ function ChatPane({ state, say, onDirective, onCelebrate, onAnim }: {
         onCelebrate();
         if (state.isOwner) {
           api.quizReward({ attemptId: done.attemptId, correct: true }).then((r) => {
-            queryClient.setQueryData<State>(["state"], (old) => old ? { ...old, pet: r.pet } : old);
+            queryClient.setQueryData<State>(["state"], (old) => old ? {
+              ...old, pet: r.pet,
+              stats: old.stats ? { ...old.stats, quizCorrect: old.stats.quizCorrect + 1 } : old.stats,
+              badges: r.newBadges?.length
+                ? (old.badges ?? []).map((b) => r.newBadges!.some((n) => n.id === b.id)
+                    ? { ...b, unlocked: true, progress: b.goal } : b)
+                : old.badges,
+            } : old);
             pushQuizMsg("pet", r.message);
+            if (r.newBadges?.length) {
+              const names = r.newBadges.map((b) => `${b.emoji}「${b.name}」`).join("、");
+              pushQuizMsg("pet", `🏅 解锁新徽章：${names}！去关于我页的徽章墙看看。`);
+              say(`解锁新徽章 ${names}！`, 5200);
+              onCelebrate();
+            }
           }).catch(() => pushQuizMsg("pet", "奖励发放失败了，网络好像不太好，下一题再试。"));
         } else {
           pushQuizMsg("pet", "访客模式答对也不发金币哦，主人解锁后答对每次 +5 金币。");
@@ -957,7 +997,7 @@ function ChatPane({ state, say, onDirective, onCelebrate, onAnim }: {
       setPending(null);
       if (r.say) say(r.say, 3600);
       onAnim(r.anim, r.effect);
-      if (/打卡成功|热身打卡|消气啦/.test(r.reply)) onCelebrate();
+      if (/打卡成功|热身打卡|消气啦/.test(r.reply) || r.newBadges?.length) onCelebrate();
       if (r.directive.type !== "none") onDirective(r.directive);
     }).catch(() => {
       window.clearTimeout(slowTimer.current);

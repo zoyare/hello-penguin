@@ -7,6 +7,7 @@ import {
   appendChatMessages, applyAddLog, applyCheckin, applyDeleteLog, applyFeed,
   applyFocusComplete, applyMarkReminded, applyPlay, applyRenamePet,
   applyQuizReward, applySetReminder, applySleepToggle, applyUpdateLog, classifyChat,
+  evaluateBadges, badgeMetrics, isLocalFastQuestion,
   defaultStore, inventoryText, localReply, normalizeStore, refreshStore,
   stateFromStore, toView,
   type ActionResult, type ChatRow, type FoodKey, type LogRow, type PlayKey,
@@ -140,7 +141,10 @@ interface TxOutcome<T> {
   logMirror?: { type: "add" | "update" | "delete"; log?: LogRow; id?: number };
 }
 
-async function transact<T>(mutator: (store: Store) => TxOutcome<T>): Promise<T> {
+async function transact<T>(
+  mutator: (store: Store) => TxOutcome<T>,
+  initialRow?: PetStateRow | null,
+): Promise<T> {
   const config = configStatus();
   const key = serviceRoleKey();
   if (!supabaseUrl() || !key) {
@@ -151,7 +155,8 @@ async function transact<T>(mutator: (store: Store) => TxOutcome<T>): Promise<T> 
     );
   }
   for (let attempt = 0; attempt < 6; attempt++) {
-    const row = await readRow(key);
+    // 首轮可复用调用方刚读到的行（聊天快照），省一次状态往返；冲突重试仍重读。
+    const row = attempt === 0 && initialRow !== undefined ? initialRow : await readRow(key);
     const store = row ? normalizeStore(clone(row.state)) : defaultStore();
     const storeBeforeWrite = clone(store);
     const outcome = mutator(store);
@@ -280,6 +285,7 @@ export interface ChatActionResult {
   reply: string; say: string; pet: State["pet"];
   directive: { type: "focus" | "openFood" | "none"; minutes: number };
   userMsg: ChatRow; petMsg: ChatRow; anim?: string; effect?: string[];
+  newBadges?: import("./badges.ts").BadgeView[];
 }
 
 async function chatCommand(textRaw: string, deepseek?: DeepseekFn): Promise<ChatActionResult> {
@@ -296,13 +302,16 @@ async function chatCommand(textRaw: string, deepseek?: DeepseekFn): Promise<Chat
     const row = await readRow(key);
     const snapshot = row ? normalizeStore(clone(row.state)) : defaultStore();
     refreshStore(snapshot);
-    const history = snapshot.chat.slice(-8);
-    const ai = deepseek ? await deepseek(text, snapshot, history) : null;
+    const history = snapshot.chat.slice(-4);
+    // 本地快速路径：出生/日期/日志检索/金币状态/徽章等事实问题
+    // 直接用共用数据回答，不调 DeepSeek，常见问题 1 秒内返回。
+    const fastLocal = isLocalFastQuestion(text);
+    const ai = !fastLocal && deepseek ? await deepseek(text, snapshot, history) : null;
     const reply = ai ?? `${localReply(text, {
       coins: snapshot.pet.coins, hunger: snapshot.pet.hunger, mood: snapshot.pet.mood,
       energy: snapshot.pet.energy, level: snapshot.pet.level, angry: !!snapshot.pet.angry,
       inventoryText: inventoryText(snapshot.pet),
-    }, snapshot.checkins, snapshot.logs)}${ai ? "" : "\n（DeepSeek 未配置或暂时不可用，这是本地问答回复）"}`;
+    }, snapshot.checkins, snapshot.logs, evaluateBadges(badgeMetrics(snapshot), snapshot.badges ?? {}))}${ai || fastLocal ? "" : "\n（DeepSeek 未配置或暂时不可用，这是本地问答回复）"}`;
     return transact((store) => {
       const [userMsg, petMsg] = appendChatMessages(store, [
         { role: "me", text }, { role: "pet", text: reply },
@@ -313,7 +322,7 @@ async function chatCommand(textRaw: string, deepseek?: DeepseekFn): Promise<Chat
           directive: { type: "none" as const, minutes: 0 }, userMsg, petMsg,
         },
       };
-    });
+    }, row);
   }
 
   const tableHas = cmd.type === "checkin" ? await checkinTableHasToday() : false;
@@ -325,9 +334,15 @@ async function chatCommand(textRaw: string, deepseek?: DeepseekFn): Promise<Chat
     let directive: ChatActionResult["directive"] = { type: "none", minutes: 0 };
     let anim: string | undefined;
     let effect: string[] | undefined;
+    let newBadges: ChatActionResult["newBadges"];
     let checkinInsert: TxOutcome<unknown>["checkinInsert"];
     const fromResult = (r: ActionResult) => {
-      reply = r.message; say = r.say; anim = r.anim; effect = r.effect;
+      reply = r.message; say = r.say; anim = r.anim; effect = r.effect; newBadges = r.newBadges;
+      if (newBadges?.length) {
+        const names = newBadges.map((b) => `${b.emoji}「${b.name}」`).join("、");
+        reply += `\n🏅 解锁新徽章：${names}！去关于我页的徽章墙看看。`;
+        say = `解锁新徽章 ${names}！`;
+      }
     };
     switch (cmd.type) {
       case "checkin": {
@@ -362,7 +377,7 @@ async function chatCommand(textRaw: string, deepseek?: DeepseekFn): Promise<Chat
     store.pet.lastTs = Date.now();
     return {
       result: {
-        reply, say, pet: toView(store.pet, store.checkins), directive, userMsg, petMsg, anim, effect,
+        reply, say, pet: toView(store.pet, store.checkins), directive, userMsg, petMsg, anim, effect, newBadges,
       },
       checkinInsert,
     };
@@ -490,7 +505,23 @@ export function validateImportStore(raw: unknown): Store {
       };
     }
   }
-  return { pet, checkins: checkins as string[], logs, chat, nextLogId, nextChatId, quiz };
+  // 成就徽章计数/解锁记录随导入保留（缺失/非法则丢弃，不阻断迁移）
+  let stats: Store["stats"];
+  if (s.stats && typeof s.stats === "object") {
+    const st = asRecord(s.stats);
+    const fc = Number(st.focusCount); const qc = Number(st.quizCorrect);
+    if (Number.isFinite(fc) && Number.isFinite(qc)) {
+      stats = { focusCount: Math.max(0, Math.floor(fc)), quizCorrect: Math.max(0, Math.floor(qc)) };
+    }
+  }
+  let badges: Store["badges"];
+  if (s.badges && typeof s.badges === "object") {
+    badges = {};
+    for (const [k, v] of Object.entries(asRecord(s.badges))) {
+      if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v)) badges[k.slice(0, 40)] = v;
+    }
+  }
+  return { pet, checkins: checkins as string[], logs, chat, nextLogId, nextChatId, quiz, stats, badges };
 }
 
 export interface ImportResult {
@@ -758,7 +789,7 @@ export async function executePetAction(
       };
       return transact((store) => {
         const r = applyAddLog(store, payload);
-        return { result: { id: r.id }, logMirror: { type: "add" as const, log: r.log } };
+        return { result: { id: r.id, newBadges: r.newBadges }, logMirror: { type: "add" as const, log: r.log } };
       });
     }
     case "updateLog": {

@@ -5,6 +5,7 @@ import { api, type State } from "./api";
 
 const FIELDS: any = { addLog: { title: {}, body: {}, tags: {}, checkText: {} } };
 import { Pet } from "./Pet";
+import { BadgeWall } from "./Badges";
 import { PLAN_NOTES, PLAN_START, PLAN_DAYS, RESOURCES, ROAD, addDaysStr, dateLabel } from "./content";
 import { penguinMain, penguinSmall } from "./penguin-assets";
 
@@ -180,7 +181,7 @@ export function App() {
             {page === "home" && <Home state={state.data} go={go} />}
             {page === "projects" && <Projects />}
             {page === "log" && <StudyLog state={state.data} />}
-            {page === "about" && <About />}
+            {page === "about" && <About state={state.data} />}
           </>
         )}
       </main>
@@ -925,7 +926,7 @@ function LogForm({ initial, today, onDone }: {
 }
 
 /* ================= About ================= */
-function About() {
+function About({ state }: { state: State }) {
   const [openQa, setOpenQa] = useState(0);
   return (
     <div className="pt-8">
@@ -986,6 +987,11 @@ function About() {
             </div>
           </div>
         </div>
+      </div>
+
+      <SectionTitle title="成就徽章" sub="打卡、写日志、专注、自测一点点攒出来的证据" />
+      <div className="card p-5">
+        <BadgeWall badges={state.badges ?? []} />
       </div>
 
       <SectionTitle title="技能树" sub="三档分开，不夸大——点会随学习进度往右移" />

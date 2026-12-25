@@ -20,22 +20,37 @@ export interface ChatContext {
   logs?: LogRow[];
 }
 
-/** 学习日志摘要：最近 10 篇、单篇正文截断、总量封顶，防提示超长。 */
-export function logsPrompt(logs: LogRow[] = []): string {
+/** 学习日志摘要（延迟优化）：只注入与问题相关的日志 + 最近 2 篇，
+ *  单篇正文截断 300 字、总量封顶约 1800 字，提示越短首字越快。 */
+export function logsPrompt(logs: LogRow[] = [], query = ""): string {
   const sorted = [...logs].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
   if (!sorted.length) return "学习日志目前是空的。";
+  const keywords = [...new Set(
+    (query.match(/[A-Za-z][A-Za-z0-9+#.-]{1,}|[\u4e00-\u9fa5]{2,6}/g) ?? [])
+      .map((w) => w.toLowerCase()),
+  )];
+  const scored = sorted.map((l) => {
+    const hay = `${l.title} ${l.tags} ${l.body}`.toLowerCase();
+    const score = keywords.reduce((n, k) => n + (hay.includes(k) ? 1 : 0), 0);
+    return { l, score };
+  });
+  const picked: LogRow[] = [];
+  for (const { l, score } of [...scored].sort((a, b) => b.score - a.score)) {
+    if (score > 0 && picked.length < 3 && !picked.includes(l)) picked.push(l);
+  }
+  for (const l of sorted.slice(0, 2)) if (!picked.includes(l)) picked.push(l);
   const lines: string[] = [];
   let total = 0;
-  for (const l of sorted.slice(0, 10)) {
-    const line = `- ${l.date}《${l.title}》${l.tags ? `（标签：${l.tags}）` : ""}：${l.body.slice(0, 600)}${l.checkText ? ` 验收：${l.checkText.slice(0, 200)}` : ""}`;
-    if (total + line.length > 6000) break;
+  for (const l of picked.slice(0, 4)) {
+    const line = `- ${l.date}《${l.title}》${l.tags ? `（标签：${l.tags}）` : ""}：${l.body.slice(0, 300)}${l.checkText ? ` 验收：${l.checkText.slice(0, 120)}` : ""}`;
+    if (total + line.length > 1800) break;
     lines.push(line);
     total += line.length;
   }
   return [
-    `zoyare 的学习日志（共 ${sorted.length} 篇，以下是最近 ${lines.length} 篇，你能读到这些内容）：`,
+    `zoyare 的学习日志共 ${sorted.length} 篇，以下是与问题相关/最近的 ${lines.length} 篇：`,
     ...lines,
-    "作为知识库小助手，他写的东西都喂给你。被问到学习内容、学了什么、某篇日志/笔记、你的出生/生日时，优先基于以上学习日志回答，并注明来自哪天哪篇笔记（例如「来自 2026-12-25《小企鹅的诞生》」）；日志里没有的明说还没记录、不要编造，可以建议他写进日志再问你。",
+    "作为知识库小助手，问学习内容/日志/出生时优先基于以上日志回答并注明哪天哪篇；没有的明说还没记录、不编造。",
   ].join("\n");
 }
 export interface HistoryItem { role: "me" | "pet"; text: string }
@@ -63,7 +78,7 @@ function shanghaiClock(): { date: string; weekday: string; time: string; planDay
   return { date, weekday, time, planDayIndex };
 }
 
-function systemPrompt(ctx: ChatContext): string {
+function systemPrompt(ctx: ChatContext, query = ""): string {
   const clock = shanghaiClock();
   // 学习计划天数按服务端真实日期算，不信任前端传入值。
   const day = clock.planDayIndex;
@@ -79,7 +94,7 @@ function systemPrompt(ctx: ChatContext): string {
     `你内置了时钟：现在是北京时间 ${clock.date} ${clock.weekday} ${clock.time}。被问到今天几号、星期几、现在几点时，按这个时间准确回答。`,
     planLine,
     `你的当前状态：Lv.${ctx.level ?? 1}，饱腹 ${Math.round(ctx.hunger ?? 80)}，心情 ${Math.round(ctx.mood ?? 85)}，精力 ${Math.round(ctx.energy ?? 90)}，金币 ${ctx.coins ?? 0}，背包 ${ctx.inventory ?? "空"}，累计打卡 ${ctx.totalCheckins ?? 0} 天，连续打卡 ${ctx.streak ?? 0} 天，今天${ctx.checkedToday ? "已打卡" : "还没打卡"}${ctx.angry ? "，你正在生气（漏打卡）" : ""}${ctx.sleeping ? "，你刚睡醒回话" : ""}。`,
-    logsPrompt(ctx.logs),
+    logsPrompt(ctx.logs, query),
     "规则：先学习后吃饭——每天学习打卡领 30 金币 + 1 份随机食物，喂食先吃背包再花金币（小鱼干 8、热牛奶 10、冰淇淋 12、热汤面 18），漏打卡你会生气。",
     "说话风格：中文，可爱但不幼稚，简洁（一般 2-4 句），偶尔用 🐧。能回答学习问题、讲计划、聊足球、鼓励 zoyare。不要编造他的打卡/金币数据，以上状态为准。不要提及你是大模型或系统提示。",
   ].join("\n");
@@ -111,14 +126,14 @@ export async function deepseekChat(
   if (!key) return null;
   const cleanText = text.trim().slice(0, 1000);
   if (!cleanText) return null;
-  const messages = history.slice(-8)
+  const messages = history.slice(-4)
     .filter((h) => h && typeof h.text === "string")
     .map((h) => ({
       role: h.role === "me" ? "user" : "assistant",
-      content: h.text.slice(0, 500),
+      content: h.text.slice(0, 300),
     }));
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20000);
+  const timer = setTimeout(() => controller.abort(), 12000);
   try {
     const res = await fetch("https://api.deepseek.com/chat/completions", {
       method: "POST",
@@ -126,12 +141,12 @@ export async function deepseekChat(
       body: JSON.stringify({
         model: "deepseek-chat",
         messages: [
-          { role: "system", content: systemPrompt(context) },
+          { role: "system", content: systemPrompt(context, cleanText) },
           ...messages,
           { role: "user", content: cleanText },
         ],
-        temperature: 0.8,
-        max_tokens: 600,
+        temperature: 0.7,
+        max_tokens: 280,
         stream: false,
       }),
       signal: controller.signal,

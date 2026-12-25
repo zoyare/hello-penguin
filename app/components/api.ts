@@ -15,7 +15,7 @@ export {
 };
 export type { QuizQuestion, QuizRewardResult } from "../lib/pet-core";
 export type { ActionResult, ChatRow, FoodKey, PlayKey, State };
-export type { PetView } from "../lib/pet-core";
+export type { PetView, BadgeView } from "../lib/pet-core";
 
 export class PetApiClientError extends Error {
   status: number;
@@ -88,7 +88,7 @@ export const api = {
   quizReward: (args: { attemptId: string; correct: boolean }) =>
     action<import("../lib/pet-core").QuizRewardResult>("quizReward", args),
   addLog: (args: { date: string; title: string; body: string; tags: string; checkText: string }) =>
-    action<{ id: number }>("addLog", args),
+    action<{ id: number; newBadges?: import("../lib/pet-core").BadgeView[] }>("addLog", args),
   updateLog: (args: { id: number; date: string; title: string; body: string; tags: string; checkText: string }) =>
     action<{ ok: boolean }>("updateLog", args),
   deleteLog: (args: { id: number }) => action<{ ok: boolean }>("deleteLog", args),
@@ -96,6 +96,7 @@ export const api = {
     reply: string; say: string; pet: State["pet"];
     directive: { type: "focus" | "openFood" | "none"; minutes: number };
     userMsg: ChatRow; petMsg: ChatRow; anim?: string; effect?: string[];
+    newBadges?: import("../lib/pet-core").BadgeView[];
   }> {
     const text = args.text.trim();
     // 访客：本地问答，不调用 DeepSeek、不写云端；指令类提示解锁。

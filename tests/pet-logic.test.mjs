@@ -7,8 +7,9 @@ import {
   localReply, makeQuiz, migrateOldStore,
   optimisticCheckin, optimisticFeed, optimisticFocusComplete, optimisticPlay,
   optimisticRenamePet, optimisticSetReminder, optimisticSleepToggle, stateFromStore,
-  thinkingText,
+  thinkingText, isLocalFastQuestion, applyFocusComplete, applyAddLog,
 } from "../app/lib/pet-core.ts";
+import { evaluateBadges, syncBadgeUnlocks, maxStreakInfo } from "../app/lib/badges.ts";
 
 function seedStore(petOverrides = {}, storeOverrides = {}) {
   return {
@@ -267,6 +268,51 @@ await test("复习自测：基于日志出题判题，奖励每日上限3次防�
   const pet = readFileSync(new URL("../app/components/Pet.tsx", import.meta.url), "utf8");
   assert.match(pet, /考考我/, "聊天有考考我入口");
   assert.match(pet, /quizReward/, "答对调用服务端发奖");
+});
+
+await test("成就徽章：判定边界/进度/推导日期/不重复解锁", async () => {
+  const m = {
+    checkins: ["2026-12-28", "2026-12-29", "2026-12-30", "2027-01-02"],
+    logDates: ["2026-12-25"], level: 2, quizCorrect: 9, focusCount: 10,
+  };
+  const badges = evaluateBadges(m, {});
+  const byId = Object.fromEntries(badges.map((b) => [b.id, b]));
+  assert.equal(byId["first-checkin"].unlocked, true);
+  assert.equal(byId["first-checkin"].unlockedAt, "2026-12-28");
+  assert.equal(byId["streak-3"].unlocked, true);
+  assert.equal(byId["streak-3"].unlockedAt, "2026-12-30");
+  assert.equal(byId["streak-7"].unlocked, false);
+  assert.equal(byId["streak-7"].progress, 3);
+  assert.equal(byId["quiz-10"].progress, 9);
+  assert.equal(byId["focus-10"].unlocked, true);
+  assert.equal(maxStreakInfo(m.checkins).max, 3);
+  const first = syncBadgeUnlocks(m, {}, "2027-01-02");
+  assert.ok(first.newly.length >= 4);
+  const second = syncBadgeUnlocks(m, first.recorded, "2027-01-03");
+  assert.equal(second.newly.length, 0, "已记录不重复解锁");
+  // 空数据全灰、进度 0
+  const empty = evaluateBadges({ checkins: [], logDates: [], level: 1, quizCorrect: 0, focusCount: 0 });
+  assert.ok(empty.every((b) => !b.unlocked && b.progress <= b.goal));
+});
+
+await test("徽章计数：专注/自测累计与写日志解锁", async () => {
+  const s = seedStore();
+  applyFocusComplete(s, 25);
+  applyFocusComplete(s, 5); // 休息不计数
+  assert.equal(s.stats.focusCount, 1);
+  const r = applyAddLog(s, { date: "2026-12-25", title: "第一篇", body: "x", tags: "", checkText: "" });
+  assert.ok(r.newBadges?.some((b) => b.id === "logs-1"));
+  const st = stateFromStore(s, false);
+  assert.ok(st.badges.find((b) => b.id === "logs-1").unlocked, "访客状态含徽章墙");
+});
+
+await test("聊天本地快速路径分类：事实问题走本地，解释类走 AI", async () => {
+  for (const q of ["你什么时候出生的？", "我最近学了什么？", "今天几号？", "我有多少金币？", "我解锁了哪些徽章？"]) {
+    assert.equal(isLocalFastQuestion(q), true, q);
+  }
+  for (const q of ["解释一下二分查找原理", "为什么 FastAPI 快？", "帮我写一段代码"]) {
+    assert.equal(isLocalFastQuestion(q), false, q);
+  }
 });
 
 console.log(`\n全部 ${passed} 项测试通过`);

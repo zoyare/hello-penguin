@@ -1,6 +1,10 @@
 // Hello, Penguin 宠物业务核心：正式版前端本地问答与 Vercel 服务端 API 共用。
 // 这里只做纯 Store 变换，不读 env、不访问网络/浏览器存储，避免前后端规则漂移。
 
+import { evaluateBadges, syncBadgeUnlocks, type BadgeMetrics, type BadgeView } from "./badges.ts";
+export type { BadgeView } from "./badges.ts";
+export { evaluateBadges } from "./badges.ts";
+
 const PLAN_START = "2026-12-28";
 const PLAN_DAYS = 84;
 export const QUIZ_DAILY_CAP = 3;
@@ -71,6 +75,10 @@ export interface Store {
   _migration?: { id: string; at: string };
   /** 复习自测奖励防刷：当日已领次数 + 已发奖 attemptId（幂等）。 */
   quiz?: { date: string; rewarded: number; attemptIds: string[] };
+  /** 成就徽章累计计数：专注完成次数、自测答对累计（徽章判定用）。 */
+  stats?: { focusCount: number; quizCorrect: number };
+  /** 成就徽章解锁记录 id -> 解锁日期，防重复庆祝。 */
+  badges?: Record<string, string>;
 }
 
 export interface PetView {
@@ -91,8 +99,11 @@ export interface PetConfigStatus {
 export interface State {
   pet: PetView; checkins: string[]; logs: LogRow[]; chat: ChatRow[]; isOwner: boolean;
   config?: PetConfigStatus;
+  /** 成就徽章墙（访客可看）。 */
+  badges: BadgeView[];
+  stats: { focusCount: number; quizCorrect: number };
 }
-export interface ActionResult { ok: boolean; message: string; say: string; pet: PetView; leveled: boolean; effect?: string[]; anim?: string }
+export interface ActionResult { ok: boolean; message: string; say: string; pet: PetView; leveled: boolean; effect?: string[]; anim?: string; newBadges?: BadgeView[] }
 
 export function defaultPet(): PetRow {
   return {
@@ -227,7 +238,20 @@ export function refreshStore(s: Store): { s: Store; pet: PetRow; dates: string[]
 }
 export function normalizeStore(raw: unknown): Store {
   if (raw && typeof raw === "object" && (raw as Store).pet) {
-    return { ...defaultStore(), ...(raw as Store) };
+    const s = { ...defaultStore(), ...(raw as Store) };
+    const st = (s.stats ?? {}) as Partial<NonNullable<Store["stats"]>>;
+    s.stats = {
+      focusCount: Math.max(0, Math.floor(Number(st.focusCount) || 0)),
+      quizCorrect: Math.max(0, Math.floor(Number(st.quizCorrect) || 0)),
+    };
+    const badges: Record<string, string> = {};
+    if (s.badges && typeof s.badges === "object") {
+      for (const [k, v] of Object.entries(s.badges)) {
+        if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v)) badges[k.slice(0, 40)] = v;
+      }
+    }
+    s.badges = badges;
+    return s;
   }
   if (raw && typeof raw === "object") return migrateOldStore(raw as Record<string, unknown>);
   return defaultStore();
@@ -237,7 +261,30 @@ export function stateFromStore(s: Store, isOwner: boolean, config?: PetConfigSta
   view.quizRewardedToday = s.quiz?.date === view.today ? s.quiz.rewarded : 0;
   const logs = [...s.logs].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
   // 隐私：聊天记录只给主人（Cookie/同步密钥）；访客只看宠物状态与学习日志。
-  return { pet: view, checkins: s.checkins, logs, chat: isOwner ? s.chat.slice(-50) : [], isOwner, config };
+  return {
+    pet: view, checkins: s.checkins, logs, chat: isOwner ? s.chat.slice(-50) : [], isOwner, config,
+    badges: evaluateBadges(badgeMetrics(s), s.badges ?? {}),
+    stats: { focusCount: s.stats?.focusCount ?? 0, quizCorrect: s.stats?.quizCorrect ?? 0 },
+  };
+}
+
+/* ---------- 成就徽章 ---------- */
+export function badgeMetrics(s: Store): BadgeMetrics {
+  return {
+    checkins: s.checkins,
+    logDates: s.logs.map((l) => l.date),
+    level: s.pet.level,
+    quizCorrect: s.stats?.quizCorrect ?? 0,
+    focusCount: s.stats?.focusCount ?? 0,
+  };
+}
+/** 写操作后同步解锁记录并把新徽章挂到结果上供前端庆祝（只写 Store，随主操作一起持久化）。 */
+export function withBadges<T extends ActionResult>(s: Store, result: T): T {
+  if (!result.ok) return result;
+  const { recorded, newly } = syncBadgeUnlocks(badgeMetrics(s), s.badges, shanghaiNow().date);
+  s.badges = recorded;
+  if (newly.length) result.newBadges = newly;
+  return result;
 }
 
 /* ---------- core operations ---------- */
@@ -288,7 +335,7 @@ export function applyCheckin(s: Store, checkinTableHasToday = false): CheckinOut
   const message = `${head}累计 ${newDates.length} 天${streak > 1 ? `，连续 ${streak} 天` : ""}。${rewardText}，背包：${inventoryText(pet)}。${tail}zoyare 太棒了，休息一下，陪我玩会儿？`;
   const say = wasAngry ? `哼…算你补上了，我消气啦！${rewardText}`
     : phase === "before" ? `热身打卡成功！${rewardText}` : `打卡成功！${rewardText}`;
-  return { ok: true, message, say, pet: toView(pet, newDates), leveled, checkinInsert: { checkin_date: today, reward_coins: coinReward, food: giftKey } };
+  return withBadges(s, { ok: true, message, say, pet: toView(pet, newDates), leveled, checkinInsert: { checkin_date: today, reward_coins: coinReward, food: giftKey } });
 }
 
 export function applyFeed(s: Store, key: FoodKey): ActionResult {
@@ -326,12 +373,12 @@ export function applyFeed(s: Store, key: FoodKey): ActionResult {
     ...(pet.mood > before.mood ? [`心情 +${Math.round(pet.mood - before.mood)}`] : []),
     ...(pet.energy > before.energy ? [`精力 +${Math.round(pet.energy - before.energy)}`] : []),
   ];
-  return {
+  return withBadges(s, {
     ok: true,
     message: `${line}（${food.tag} · ${payText}，饱腹 ${Math.round(pet.hunger)}）${pet.angry ? "不过喂食哄不好我，完成今天的学习任务打卡我才消气。" : ""}`,
     say: pet.angry ? `${line}…但我还在生气哦` : line,
     pet: view(), leveled, effect, anim: `feed-${key}`,
-  };
+  });
 }
 
 export function applyPlay(s: Store, kind: PlayKey = "pat"): ActionResult {
@@ -352,7 +399,7 @@ export function applyPlay(s: Store, kind: PlayKey = "pat"): ActionResult {
     ...(pet.mood > before.mood ? [`心情 +${Math.round(pet.mood - before.mood)}`] : []),
     ...(pet.energy < before.energy ? [`精力 ${Math.round(pet.energy - before.energy)}`] : []),
   ];
-  return { ok: true, message: `${line}（${play.name} · 心情 ${Math.round(pet.mood)}）`, say: line, pet: view(), leveled, effect, anim: `play-${kind}` };
+  return withBadges(s, { ok: true, message: `${line}（${play.name} · 心情 ${Math.round(pet.mood)}）`, say: line, pet: view(), leveled, effect, anim: `play-${kind}` });
 }
 
 export function applySleepToggle(s: Store, sleep: boolean): ActionResult {
@@ -385,6 +432,8 @@ function storeFromView(state: State): Store {
     },
     checkins: [...state.checkins], logs: state.logs, chat: state.chat,
     nextLogId: 1, nextChatId: 1,
+    stats: state.stats ? { ...state.stats } : { focusCount: 0, quizCorrect: 0 },
+    badges: Object.fromEntries((state.badges ?? []).filter((b) => b.unlocked).map((b) => [b.id, b.unlockedAt ?? p.today])),
   };
 }
 export function optimisticFeed(state: State, key: FoodKey): ActionResult {
@@ -423,8 +472,16 @@ export interface LocalReplyPet {
   coins: number; hunger: number; mood: number; energy: number; level: number; angry: boolean;
   inventoryText: string;
 }
-export function localReply(t: string, pet: LocalReplyPet, dates: string[], logs: LogRow[] = []): string {
+export function localReply(t: string, pet: LocalReplyPet, dates: string[], logs: LogRow[] = [], badges: BadgeView[] = []): string {
   const sortedLogs = [...logs].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  if (/徽章|成就/.test(t)) {
+    const got = badges.filter((b) => b.unlocked);
+    const next = badges.filter((b) => !b.unlocked)
+      .sort((a, b) => b.progress / b.goal - a.progress / a.goal)[0];
+    return got.length
+      ? `你已经解锁 ${got.length}/${badges.length} 枚徽章啦 🏅 ${got.map((b) => `${b.emoji}「${b.name}」`).join("、")}。${next ? `下一枚最接近的是「${next.name}」（${next.progress}/${next.goal}，${next.desc}）。` : "全部集齐啦！"}徽章墙在关于我页和宠物面板里。`
+      : "还没解锁徽章呢。完成第一次学习打卡，就能拿到第一枚「初次打卡」🐣";
+  }
   // 出生/生日：从学习日志里找诞生记录（如《小企鹅的诞生》2026-12-25 20:00）。
   if (/出生|生日|诞生|什么时候来到|哪天来到/.test(t)) {
     const birth = sortedLogs.find((l) => /诞生|出生/.test(`${l.title}${l.body}`));
@@ -510,12 +567,15 @@ export function applyFocusComplete(s: Store, minutes: number): ActionResult {
   const leveled = gainExp(pet, minutes >= 25 ? 15 : 5);
   pet.lastTs = Date.now();
   const rest = minutes <= 5;
-  return {
+  if (!rest) {
+    s.stats = { focusCount: (s.stats?.focusCount ?? 0) + 1, quizCorrect: s.stats?.quizCorrect ?? 0 };
+  }
+  return withBadges(s, {
     ok: true,
     message: rest ? "休息结束啦，继续加油！" : "专注完成！这一段学得很扎实。起来活动一下，喝口水；今天任务全部学完后打卡，就能领 30 金币 + 1 份随机食物喂我。",
     say: rest ? "休息结束，继续加油" : "专注完成！学完记得打卡领金币和食物",
     pet: toView(pet, dates), leveled,
-  };
+  });
 }
 /* ---------- 复习自测：基于学习日志出题、判题、奖励防刷 ---------- */
 export interface QuizQuestion {
@@ -572,26 +632,29 @@ export function applyQuizReward(s: Store, attemptId: string, correct: boolean): 
   if (s.quiz.attemptIds.includes(attemptId)) {
     return { ...base, ok: true, rewarded: false, duplicate: true, message: "这题的奖励已经领过啦，不重复发。", say: "奖励已经领过啦" };
   }
+  s.stats = { focusCount: s.stats?.focusCount ?? 0, quizCorrect: (s.stats?.quizCorrect ?? 0) + 1 };
   if (s.quiz.rewarded >= QUIZ_DAILY_CAP) {
-    return { ...base, ok: true, rewarded: false, message: `答对啦！不过今天自测奖励已领满 ${QUIZ_DAILY_CAP} 次，明天再来领金币。`, say: "答对啦，今天奖励领满了" };
+    return withBadges(s, { ...base, ok: true, rewarded: false, message: `答对啦！不过今天自测奖励已领满 ${QUIZ_DAILY_CAP} 次，明天再来领金币。`, say: "答对啦，今天奖励领满了" });
   }
   s.quiz.attemptIds = [...s.quiz.attemptIds, attemptId].slice(-50);
   s.quiz.rewarded += 1;
   pet.coins += QUIZ_REWARD_COINS;
   pet.mood = clamp100(pet.mood + 5);
   pet.lastTs = Date.now();
-  return {
+  return withBadges(s, {
     ok: true, rewarded: true, rewardCoins: QUIZ_REWARD_COINS,
     rewardedToday: s.quiz.rewarded, cap: QUIZ_DAILY_CAP, duplicate: false,
     message: `答对啦！奖励 ${QUIZ_REWARD_COINS} 金币（今天自测已领 ${s.quiz.rewarded}/${QUIZ_DAILY_CAP}），现在共 ${pet.coins} 金币。`,
     say: `答对啦，+${QUIZ_REWARD_COINS} 金币！`, pet: view(), leveled: false,
-  };
+  });
 }
-export function applyAddLog(s: Store, args: Omit<LogRow, "id">): { id: number; log: LogRow } {
+export function applyAddLog(s: Store, args: Omit<LogRow, "id">): { id: number; log: LogRow; newBadges?: BadgeView[] } {
   refreshStore(s);
   const row: LogRow = { id: s.nextLogId++, ...args };
   s.logs.push(row);
-  return { id: row.id, log: row };
+  const { recorded, newly } = syncBadgeUnlocks(badgeMetrics(s), s.badges, shanghaiNow().date);
+  s.badges = recorded;
+  return { id: row.id, log: row, ...(newly.length ? { newBadges: newly } : {}) };
 }
 export function applyUpdateLog(s: Store, args: LogRow): { ok: boolean; log?: LogRow } {
   refreshStore(s);
@@ -632,6 +695,18 @@ export function thinkingText(text: string): string {
   if (/今天学什么|任务|计划|路线/.test(t)) return "翻翻学习计划…";
   if (/打卡|学完了|喂|吃面|吃鱼|摸摸|滑冰|转圈|睡觉|叫醒|专注/.test(t)) return "收到，马上办…";
   return "让我想想…";
+}
+
+/**
+ * 本地快速路径：能用共用数据直接回答的问题不调 DeepSeek（目标 1 秒内）。
+ * 只覆盖事实查询（出生/日期时间/日志检索/金币状态/徽章/计划任务），
+ * 解释、讨论、写作类问题仍走 AI，避免答非所问。
+ */
+export function isLocalFastQuestion(text: string): boolean {
+  const t = text.trim();
+  if (!t || t.length > 60) return false;
+  if (/为什么|原理|区别|怎么理解|解释|讲讲|分析|写一|帮我写|代码|报错|debug/i.test(t)) return false;
+  return /出生|生日|诞生|几号|日期|星期|周几|几点|现在几点|最近学|学了什么|学了啥|哪天学|哪天写|日志里|笔记里|记了什么|记录了什么|金币|背包|钱包|徽章|成就|你饿|饿不饿|想吃|状态|怎么样了|今天学什么|今天的任务|讲个笑话/.test(t);
 }
 
 export function classifyChat(text: string): ChatCommand {
