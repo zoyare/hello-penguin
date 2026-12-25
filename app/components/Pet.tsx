@@ -3,11 +3,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   api, judgeQuiz, makeQuiz, optimisticCheckin, optimisticFeed, optimisticFocusComplete, optimisticPlay,
-  optimisticRenamePet, optimisticSetReminder, optimisticSleepToggle, thinkingText,
+  optimisticSetReminder, optimisticSleepToggle, thinkingText,
   PetApiClientError, type PlayKey, type QuizQuestion, type State,
 } from "./api";
 
-const FIELDS: any = { renamePet: { name: {} }, chat: { text: {} } };
+const FIELDS: any = { chat: { text: {} } };
 import { FOODS_UI, PLAYS_UI } from "./content";
 import { BadgeWall } from "./Badges";
 import { penguinMain, penguinSmall } from "./penguin-assets";
@@ -403,7 +403,7 @@ export function Pet({ state }: { state: State }) {
   // 乐观更新：点击瞬间动画+数值先行（同一套核心规则预测），
   // 服务端结果覆盖校准；服务端拒绝或网络失败回滚到点击前快照。
   // pending 期间按钮禁用，连点不会重复扣费（服务端 CAS 再兜底）。
-  // 所有写操作（打卡/喂食/陪玩/睡觉/改名/提醒/专注）统一走这里，
+  // 所有写操作（打卡/喂食/陪玩/睡觉/提醒/专注）统一走这里，
   // 不留零反馈等待；预测被拒也立刻给气泡+提示。
   const optimistic = useCallback(async (
     predict: (s: State) => { ok: boolean; message: string; say: string; leveled: boolean; pet: State["pet"]; effect?: string[]; anim?: string; newBadges?: { id: string; name: string; emoji: string }[] },
@@ -464,12 +464,6 @@ export function Pet({ state }: { state: State }) {
     onMutate: (sleep) => optimistic((s) => optimisticSleepToggle(s, sleep), "sleep"),
     onSuccess: (r, _v, ctx) => { if (!r.ok) rollback(ctx); handleResult(r, "sleep", true); },
     onError: (e, _v, ctx) => { rollback(ctx); mutationError("操作失败了，再试一次。")(e); },
-  });
-  const renameMut = useMutation({
-    mutationFn: (name: string) => api.renamePet({ name }),
-    onMutate: (name) => optimistic((s) => optimisticRenamePet(s, name), "rename"),
-    onSuccess: (r, _v, ctx) => { if (!r.ok) rollback(ctx); handleResult(r, "rename", true); },
-    onError: (e, _v, ctx) => { rollback(ctx); mutationError("改名失败了，再试一次。")(e); },
   });
   const reminderMut = useMutation({
     mutationFn: (time: string) => api.setReminder({ time }),
@@ -654,21 +648,7 @@ export function Pet({ state }: { state: State }) {
             <img decoding="async" src={penguinSmall.src} alt="" className={`h-12 w-12 object-contain ${actionAnim ? `pet-act-${actionAnim}` : ""}`} />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <input
-                  aria-label="小企鹅的名字"
-                  defaultValue={pet.name}
-                  readOnly={!isOwner || renameMut.isPending}
-                  title={isOwner ? "点这里可以改名" : "访客不能改名"}
-                  key={pet.name}
-                  {...FIELDS.renamePet.name}
-                  className="w-28 rounded-lg bg-transparent px-1 font-display text-xl text-[var(--text)] outline-none focus:bg-[var(--surface)]"
-                  onBlur={(e) => {
-                    const v = e.target.value.trim();
-                    if (v && v !== pet.name) renameMut.mutate(v);
-                    else e.target.value = pet.name;
-                  }}
-                  onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
-                />
+                <span className="truncate px-1 font-display text-xl text-[var(--text)]">{pet.name}</span>
                 <span className="chip" style={{ background: "var(--amber-soft)" }}>Lv.{pet.level}</span>
               </div>
               <p className="truncate text-[13px] font-bold text-[var(--dim)]">{statusText}</p>

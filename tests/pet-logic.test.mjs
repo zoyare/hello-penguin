@@ -117,6 +117,9 @@ await test("聊天指令分类", async () => {
   assert.equal(classifyChat("十二周打卡图只能在下周一开始吗").type, "free");
   assert.equal(classifyChat("今天的任务我完成了").type, "checkin");
   assert.equal(classifyChat("今天几号？星期几？").type, "free");
+  assert.deepEqual(classifyChat("以后叫你小冰"), { type: "rename", name: "小冰" });
+  assert.deepEqual(classifyChat("把你的名字改成 Pengu"), { type: "rename", name: "Pengu" });
+  assert.equal(classifyChat("你叫什么名字？").type, "free");
 });
 
 await test("聊天即时反馈与访客只读实现", async () => {
@@ -183,7 +186,7 @@ await test("乐观更新：喂食/陪玩预测与服务端规则一致，拒绝�
   assert.doesNotMatch(pet, />\s*Pengu 聊天\s*</, "旧页签文案已去掉");
 });
 
-await test("乐观更新：睡觉/打卡/专注/改名/提醒预测与服务端规则一致", async () => {
+await test("乐观更新：睡觉/打卡/专注/提醒预测与服务端规则一致，面板无改名入口", async () => {
   const st = stateFromStore(seedStore({ coins: 22, energy: 40 }), true);
   const slept = optimisticSleepToggle(st, true);
   assert.equal(slept.ok, true);
@@ -204,9 +207,11 @@ await test("乐观更新：睡觉/打卡/专注/改名/提醒预测与服务端�
   assert.equal(optimisticRenamePet(st, "Pengu").pet.name, "Pengu");
   assert.equal(optimisticSetReminder(st, "08:00").pet.reminder, "08:00");
   const pet = readFileSync(new URL("../app/components/Pet.tsx", import.meta.url), "utf8");
-  for (const fn of ["optimisticSleepToggle", "optimisticCheckin", "optimisticFocusComplete", "optimisticRenamePet", "optimisticSetReminder"]) {
+  for (const fn of ["optimisticSleepToggle", "optimisticCheckin", "optimisticFocusComplete", "optimisticSetReminder"]) {
     assert.match(pet, new RegExp(`onMutate:[^\\n]*${fn}`), `${fn} 已接 onMutate 即时反馈`);
   }
+  assert.doesNotMatch(pet, /点这里可以改名|renameMut|FIELDS\.renamePet/, "宠物面板不显示修改名称入口");
+  assert.match(pet, /<span className="truncate px-1 font-display text-xl[^>]*>\{pet\.name\}<\/span>/, "宠物面板只显示名字");
   assert.match(pet, /disabled=\{sleepMut\.isPending\}/, "睡觉按钮 pending 防连点");
   assert.match(pet, /disabled=\{checkinMut\.isPending\}/, "打卡按钮 pending 防连点");
   const app = readFileSync(new URL("../app/components/App.tsx", import.meta.url), "utf8");

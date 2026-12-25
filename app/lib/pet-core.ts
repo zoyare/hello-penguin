@@ -816,6 +816,7 @@ export type ChatCommand =
   | { type: "sleep"; sleep: boolean }
   | { type: "focus"; minutes: number }
   | { type: "reminder"; time: string }
+  | { type: "rename"; name: string }
   | { type: "free" };
 
 /* 思考气泡文案：随问题类型变化，让用户看见 Pengu 在干什么。 */
@@ -825,7 +826,7 @@ export function thinkingText(text: string): string {
   if (/日志|笔记|学了什么|学了啥|出生|生日|诞生|记录/.test(t)) return "翻你的笔记中…";
   if (/几号|日期|星期|周几|几点|时间/.test(t)) return "看看我的小时钟…";
   if (/今天学什么|任务|计划|路线/.test(t)) return "翻翻学习计划…";
-  if (/打卡|学完了|喂|吃面|吃鱼|摸摸|滑冰|转圈|睡觉|叫醒|专注/.test(t)) return "收到，马上办…";
+  if (/打卡|学完了|喂|吃面|吃鱼|摸摸|滑冰|转圈|睡觉|叫醒|专注|改名|叫你/.test(t)) return "收到，马上办…";
   return "让我想想…";
 }
 
@@ -870,6 +871,9 @@ export function isLocalFastQuestion(text: string): boolean {
 
 export function classifyChat(text: string): ChatCommand {
   const t = text.trim();
+  const rename = t.match(/^(?:请|帮我)?(?:给你)?(?:改名叫|改个名字叫|把(?:你的)?名字改成|以后叫你|就叫你|叫你)\s*[:：]?\s*[「『“"']?([^「『“"'」』”"。！？!?，,；;\s]{1,12})[」』”"']?\s*(?:吧|啦|了)?[。！!]?$/i)
+    ?? t.match(/^(?:rename(?: you)? to|your name is)\s+([A-Za-z0-9 _-]{1,12})[.!]?$/i);
+  if (rename?.[1]?.trim()) return { type: "rename", name: rename[1].trim().slice(0, 12) };
   const isCheckinCmd = !/打卡图|热力图|为什么|怎么|吗|？|\?/.test(t)
     && /打卡|学完了|学完啦|学好了|任务.*完成|完成了.*任务|今天.*完成了/.test(t);
   if (isCheckinCmd) return { type: "checkin" };

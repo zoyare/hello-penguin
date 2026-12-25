@@ -380,6 +380,7 @@ async function chatCommand(textRaw: string, deepseek?: DeepseekFn, lang?: string
         break;
       }
       case "reminder": fromResult(applySetReminder(store, cmd.time)); break;
+      case "rename": fromResult(applyRenamePet(store, cmd.name)); break;
       default: break;
     }
     const petMsg: ChatRow = { id: store.nextChatId++, role: "pet", text: reply };
