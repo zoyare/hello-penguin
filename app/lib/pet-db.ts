@@ -10,7 +10,7 @@ import {
   applyAddMistake, applyUpdateMistake, applyDeleteMistake, applyReviewMistake,
   applySubmitMessage, applyApproveMessage, applyDeleteMessage,
   evaluateBadges, badgeMetrics, isLocalFastQuestion, isInScopeQuestion, refusalReply,
-  defaultStore, inventoryText, localReply, normalizeOutfit, OUTFITS, normalizeStore, refreshStore,
+  defaultStore, inventoryText, applyGiveHeart, localReply, normalizeHearts, normalizeOutfit, OUTFITS, normalizeStore, refreshStore,
   stateFromStore, toView,
   type ActionResult, type ChatRow, type FoodKey, type LogRow, type PlayKey,
   type State, type Store,
@@ -536,10 +536,10 @@ export function validateImportStore(raw: unknown): Store {
   const extra = normalizeStore({ pet, checkins, logs, chat, nextLogId, nextChatId, quiz, stats, badges,
     mistakes: Array.isArray(s.mistakes) ? s.mistakes : [], nextMistakeId: s.nextMistakeId,
     messages: Array.isArray(s.messages) ? s.messages : [], nextMessageId: s.nextMessageId,
-    outfit: normalizeOutfit(s.outfit) });
+    outfit: normalizeOutfit(s.outfit), hearts: normalizeHearts(s.hearts) });
   return { pet, checkins: checkins as string[], logs, chat, nextLogId, nextChatId, quiz, stats, badges,
     mistakes: extra.mistakes, nextMistakeId: extra.nextMistakeId,
-    messages: extra.messages, nextMessageId: extra.nextMessageId, outfit: extra.outfit };
+    messages: extra.messages, nextMessageId: extra.nextMessageId, outfit: extra.outfit, hearts: extra.hearts };
 }
 
 export interface ImportResult {
@@ -918,4 +918,10 @@ export async function executePetAction(
 /** 访客提交留言（公开入口，pet-http 做限流与内容校验后调用）。 */
 export async function submitVisitorMessage(name: string, text: string): Promise<{ id: number }> {
   return transact((store) => ({ result: { id: applySubmitMessage(store, name, text).id } }));
+}
+
+/** 访客送爱心（公开窄接口）：只累加爱心计数，不触碰宠物/日志/聊天。 */
+export async function giveVisitorHeart(deviceHash: string) {
+  const today = shanghaiDate();
+  return transact((store) => ({ result: applyGiveHeart(store, deviceHash, today) }));
 }

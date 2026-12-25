@@ -218,3 +218,7 @@
       radial-gradient(900px 500px at 10% 0%, #173048 0%, transparent 55%), var(--bg);
   }
 }
+
+.heart-burst { position: absolute; left: 50%; top: -6px; transform: translateX(-50%); animation: heart-float 1s ease-out forwards; pointer-events: none; }
+@keyframes heart-float { 0% { opacity: 1; transform: translate(-50%, 0) scale(1); } 100% { opacity: 0; transform: translate(-50%, -44px) scale(1.5); } }
+@media (prefers-reduced-motion: reduce) { .heart-burst { animation: none; opacity: 0; } }

@@ -98,3 +98,24 @@ test("4 贡献墙：解析真实日历 HTML 的日期/计数/色阶，坏数据�
   assert.match(app,/GitHub 贡献墙/);
 });
 console.log(`features4 cumulative: ${passed} passed`);
+
+import { applyGiveHeart, normalizeHearts } from "../app/lib/pet-core.ts";
+test("5 爱心：设备每日5颗/间隔2秒/全站上限，计数真实累加", () => {
+  const s = seed(); const hash = "a".repeat(32); const t0 = Date.parse("2026-12-26T10:00:00Z");
+  assert.equal(applyGiveHeart(s, hash, "2026-12-26", t0).ok, true);
+  assert.equal(applyGiveHeart(s, hash, "2026-12-26", t0 + 500).ok, false, "2秒内拒绝");
+  for (let i = 1; i < 5; i++) assert.equal(applyGiveHeart(s, hash, "2026-12-26", t0 + i * 3000).ok, true);
+  const sixth = applyGiveHeart(s, hash, "2026-12-26", t0 + 30000);
+  assert.equal(sixth.ok, false); assert.equal(sixth.total, 5); assert.equal(sixth.remaining, 0);
+  assert.equal(applyGiveHeart(s, "b".repeat(32), "2026-12-26", t0 + 31000).total, 6, "别的设备可送");
+  assert.equal(applyGiveHeart(s, "not-a-hash", "2026-12-26", t0 + 32000).ok, false);
+  const full = seed(); full.hearts = { total: 500, byDate: { "2026-12-26": 500 }, devices: {} };
+  assert.equal(applyGiveHeart(full, hash, "2026-12-26", t0).ok, false, "全站上限");
+  assert.deepEqual(normalizeHearts({ total: "x", byDate: { bad: 3 }, devices: { raw: {} } }), { total: 0, byDate: {}, devices: {} });
+  const route = readFileSync(new URL("../app/api/hearts/route.ts", import.meta.url), "utf8");
+  assert.match(route, /createHash\("sha256"\)/); assert.match(route, /website/);
+  const st = stateFromStore(normalizeStore(s), false);
+  assert.equal(st.hearts.total, 6, "访客可见计数且不暴露设备哈希");
+  assert.equal(JSON.stringify(st.hearts).includes(hash), false);
+});
+console.log(`features4 cumulative: ${passed} passed`);

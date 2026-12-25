@@ -62,6 +62,57 @@ export function normalizeOutfit(raw: unknown): OutfitState {
   }
   return { owned, equipped };
 }
+/* ---------- 访客爱心：只存设备哈希，防刷 ---------- */
+export interface HeartsState {
+  total: number;
+  byDate: Record<string, number>;
+  devices: Record<string, { date: string; count: number; lastTs: number }>;
+}
+export const HEART_DEVICE_DAILY_CAP = 5;
+export const HEART_INTERVAL_MS = 2000;
+export const HEART_GLOBAL_DAILY_CAP = 500;
+export function normalizeHearts(raw: unknown): HeartsState {
+  const r = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+  const byDate: Record<string, number> = {};
+  if (r.byDate && typeof r.byDate === "object") {
+    for (const [k, v] of Object.entries(r.byDate as Record<string, unknown>)) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Number.isFinite(Number(v))) byDate[k] = Math.max(0, Math.floor(Number(v)));
+    }
+  }
+  const devices: HeartsState["devices"] = {};
+  if (r.devices && typeof r.devices === "object") {
+    for (const [k, v] of Object.entries(r.devices as Record<string, unknown>)) {
+      const d = v && typeof v === "object" ? v as Record<string, unknown> : {};
+      if (/^[a-f0-9]{16,64}$/.test(k) && typeof d.date === "string") {
+        devices[k] = { date: d.date, count: Math.max(0, Math.floor(Number(d.count) || 0)), lastTs: Math.max(0, Number(d.lastTs) || 0) };
+      }
+    }
+  }
+  const total = Math.max(Math.floor(Number(r.total) || 0), Object.values(byDate).reduce((n, x) => n + x, 0));
+  return { total, byDate, devices };
+}
+export function applyGiveHeart(s: Store, deviceHash: string, today: string, now = Date.now()):
+  { ok: boolean; message: string; total: number; todayCount: number; remaining: number } {
+  s.hearts = normalizeHearts(s.hearts);
+  const h = s.hearts;
+  const todayCount = h.byDate[today] ?? 0;
+  const dev = h.devices[deviceHash]?.date === today ? h.devices[deviceHash] : { date: today, count: 0, lastTs: 0 };
+  const remaining = Math.max(0, HEART_DEVICE_DAILY_CAP - dev.count);
+  if (!/^[a-f0-9]{16,64}$/.test(deviceHash)) return { ok: false, message: "设备标识不正确。", total: h.total, todayCount, remaining };
+  if (todayCount >= HEART_GLOBAL_DAILY_CAP) return { ok: false, message: "今天收到的爱心已经满啦，明天再来送吧 ❤️", total: h.total, todayCount, remaining };
+  if (dev.count >= HEART_DEVICE_DAILY_CAP) return { ok: false, message: `今天已经送了 ${HEART_DEVICE_DAILY_CAP} 颗爱心啦，明天再来 ❤️`, total: h.total, todayCount, remaining: 0 };
+  if (dev.lastTs && now - dev.lastTs < HEART_INTERVAL_MS) return { ok: false, message: "送得太快啦，缓一缓再送下一颗 ❤️", total: h.total, todayCount, remaining };
+  dev.count += 1; dev.lastTs = now;
+  h.devices[deviceHash] = dev;
+  // 只保留最近 7 天的设备记录与 60 天日期计数，避免 Store 无限膨胀
+  const cutoff = new Date(Date.parse(`${today}T00:00:00Z`) - 7 * 86400000).toISOString().slice(0, 10);
+  for (const [k, v] of Object.entries(h.devices)) if (v.date < cutoff) delete h.devices[k];
+  const dateCutoff = new Date(Date.parse(`${today}T00:00:00Z`) - 60 * 86400000).toISOString().slice(0, 10);
+  for (const k of Object.keys(h.byDate)) if (k < dateCutoff) delete h.byDate[k];
+  h.byDate[today] = todayCount + 1;
+  h.total += 1;
+  return { ok: true, message: "谢谢你的爱心，Pengu 开心地转了个圈 ❤️", total: h.total, todayCount: todayCount + 1, remaining: HEART_DEVICE_DAILY_CAP - dev.count };
+}
 export type FoodKey = keyof typeof FOODS;
 const FOOD_KEYS = Object.keys(FOODS) as FoodKey[];
 
@@ -118,6 +169,7 @@ export interface Store {
   mistakes?: MistakeRow[]; nextMistakeId?: number;
   messages?: MessageRow[]; nextMessageId?: number;
   outfit?: OutfitState;
+  hearts?: HeartsState;
 }
 
 export interface PetView {
@@ -148,6 +200,8 @@ export interface State {
   messages: MessageRow[];
   /** Pengu 换装（与 pet.outfit 同一份，访客可见）。 */
   outfit: OutfitState;
+  /** 访客爱心计数（不含设备哈希）。 */
+  hearts: { total: number; today: number };
 }
 export interface ActionResult { ok: boolean; message: string; say: string; pet: PetView; leveled: boolean; effect?: string[]; anim?: string; newBadges?: BadgeView[] }
 
@@ -160,7 +214,7 @@ export function defaultPet(): PetRow {
   };
 }
 export function defaultStore(): Store {
-  return { pet: defaultPet(), checkins: [], logs: [], chat: [], nextLogId: 1, nextChatId: 1, mistakes: [], nextMistakeId: 1, messages: [], nextMessageId: 1, outfit: { owned: [], equipped: {} } };
+  return { pet: defaultPet(), checkins: [], logs: [], chat: [], nextLogId: 1, nextChatId: 1, mistakes: [], nextMistakeId: 1, messages: [], nextMessageId: 1, outfit: { owned: [], equipped: {} }, hearts: { total: 0, byDate: {}, devices: {} } };
 }
 
 /** 旧版简化站状态迁移：checkins 对象、bag 背包、coins/exp 一并保留，
@@ -333,6 +387,7 @@ export function normalizeStore(raw: unknown): Store {
     s.messages = messages;
     s.nextMessageId = Math.max(messages.reduce((n, m) => Math.max(n, m.id), 0) + 1, Math.floor(Number(s.nextMessageId) || 1));
     s.outfit = normalizeOutfit(s.outfit);
+    s.hearts = normalizeHearts(s.hearts);
     return s;
   }
   if (raw && typeof raw === "object") return migrateOldStore(raw as Record<string, unknown>);
@@ -353,6 +408,7 @@ export function stateFromStore(s: Store, isOwner: boolean, config?: PetConfigSta
       .filter((m) => isOwner || m.status === "approved")
       .sort((a, b) => b.id - a.id).slice(0, 100),
     outfit: normalizeOutfit(s.outfit),
+    hearts: { total: normalizeHearts(s.hearts).total, today: normalizeHearts(s.hearts).byDate[view.today] ?? 0 },
   };
 }
 

@@ -283,6 +283,52 @@ function SectionTitle({ title, sub }: { title: string; sub?: string }) {
   );
 }
 
+function HeartsButton({ state }: { state: State }) {
+  const [hearts, setHearts] = useState(state.hearts ?? { total: 0, today: 0 });
+  const [notice, setNotice] = useState("");
+  const [burst, setBurst] = useState(0);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setHearts(state.hearts ?? { total: 0, today: 0 }); }, [state.hearts?.total, state.hearts?.today]);
+  const give = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      let deviceId = "";
+      try {
+        deviceId = localStorage.getItem("pengu-device-id") ?? "";
+        if (!deviceId) {
+          deviceId = (crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`).toString();
+          localStorage.setItem("pengu-device-id", deviceId);
+        }
+      } catch { deviceId = "anonymous-device"; }
+      const res = await fetch("/api/hearts", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deviceId, website: "" }),
+      });
+      const data = await res.json().catch(() => null);
+      if (data?.hearts) setHearts(data.hearts);
+      setNotice(data?.message ?? "爱心送出啦 ❤️");
+      if (data?.ok) setBurst((b) => b + 1);
+    } catch {
+      setNotice("爱心暂时送不出去，请稍后再试。");
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="relative mt-3 text-center">
+      <button type="button" onClick={give} disabled={busy} aria-label="给 Pengu 送一颗爱心"
+        className="relative rounded-full bg-[var(--red)] px-4 py-2 font-extrabold text-white shadow-[var(--shadow-sm)] transition active:scale-95 disabled:opacity-60">
+        ❤️ 给 Pengu 送爱心
+        {burst > 0 && <span key={burst} aria-hidden className="heart-burst">❤️</span>}
+      </button>
+      <p className="mt-1.5 text-[13px] font-bold text-[var(--dim)]">
+        已收到 {hearts.total} 颗爱心 · 今天 {hearts.today} 颗
+      </p>
+      {notice && <p role="status" className="text-[13px] font-extrabold text-[var(--red)]">{notice}</p>}
+      <input aria-hidden="true" tabIndex={-1} autoComplete="off" className="hidden" />
+    </div>
+  );
+}
+
 /* ================= Home ================= */
 function Home({ state, go }: { state: State; go: (p: Page) => void }) {
   const pet = state.pet;
@@ -387,6 +433,7 @@ function Home({ state, go }: { state: State; go: (p: Page) => void }) {
             <span className="chip">RAG 知识库 · 主项目 · 第 7–9 周</span>
             <span className="chip">C++ 算法 · 每天 1 道</span>
           </div>
+          <HeartsButton state={state} />
         </div>
       </section>
 
