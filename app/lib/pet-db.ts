@@ -34,7 +34,7 @@ export class PetApiError extends Error {
 }
 
 interface PetStateRow { state: unknown; updated_at: string | null }
-type DeepseekFn = (text: string, store: Store, history: ChatRow[]) => Promise<string | null>;
+type DeepseekFn = (text: string, store: Store, history: ChatRow[], lang?: string) => Promise<string | null>;
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -292,7 +292,7 @@ export interface ChatActionResult {
   newBadges?: import("./badges.ts").BadgeView[];
 }
 
-async function chatCommand(textRaw: string, deepseek?: DeepseekFn): Promise<ChatActionResult> {
+async function chatCommand(textRaw: string, deepseek?: DeepseekFn, lang?: string): Promise<ChatActionResult> {
   const text = textRaw.trim().slice(0, 1000);
   if (!text) throw badRequest("消息不能为空。");
   const cmd = classifyChat(text);
@@ -317,7 +317,7 @@ async function chatCommand(textRaw: string, deepseek?: DeepseekFn): Promise<Chat
       : "";
     const henanText = inScope && /河南队|赛程|比分|下一场/.test(text)
       ? henanSummaryText(await getHenanData()) : "";
-    const ai = inScope && !fastLocal && deepseek ? await deepseek(text, snapshot, history) : null;
+    const ai = inScope && !fastLocal && deepseek ? await deepseek(text, snapshot, history, lang) : null;
     const reply = !inScope ? refusalReply(text) : ai ?? `${localReply(text, {
       coins: snapshot.pet.coins, hunger: snapshot.pet.hunger, mood: snapshot.pet.mood,
       energy: snapshot.pet.energy, level: snapshot.pet.level, angry: !!snapshot.pet.angry,
@@ -864,7 +864,7 @@ export async function executePetAction(
       return transact((store) => ({ result: applyDeleteMessage(store, id) }));
     }
     case "chatCommand":
-      return chatCommand(strArg(args, "text", 1000), opts.deepseek);
+      return chatCommand(strArg(args, "text", 1000), opts.deepseek, args.lang === "en" ? "en" : "zh");
     case "appendChat": {
       let messages: { role: "me" | "pet"; text: string }[] = [];
       if (Array.isArray(args.messages)) {

@@ -1,6 +1,7 @@
 // Hello, Penguin 正式版前端数据层：只调用 Vercel 受控 API。
 // 读状态公开；写操作需主人 Cookie（PIN 解锁后 90 天记住设备）。
 // 浏览器不再直写 Supabase，也拿不到任何服务端密钥。
+import { currentLang } from "./i18n";
 import {
   FOODS, PLAYS, classifyChat, isInScopeQuestion, judgeQuiz, localReply, makeQuiz, optimisticCheckin, optimisticFeed, refusalReply, thinkingText,
   optimisticFocusComplete, optimisticPlay, optimisticRenamePet,
@@ -152,6 +153,6 @@ export const api = {
         petMsg: { id: now + 1, role: "pet", text: reply },
       };
     }
-    return action("chatCommand", { text });
+    return action("chatCommand", { text, lang: currentLang() });
   },
 };

@@ -634,7 +634,7 @@ export function Pet({ state }: { state: State }) {
           role="dialog" aria-label="小企鹅宠物面板"
         >
           <div className="flex items-center gap-3 border-b border-[var(--border)] bg-[var(--surface2)] px-4 py-3">
-            <img src={penguinSmall.src} alt="" className={`h-12 w-12 object-contain ${actionAnim ? `pet-act-${actionAnim}` : ""}`} />
+            <img decoding="async" src={penguinSmall.src} alt="" className={`h-12 w-12 object-contain ${actionAnim ? `pet-act-${actionAnim}` : ""}`} />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <input
@@ -1012,7 +1012,7 @@ function ChatPane({ state, say, onDirective, onCelebrate, onAnim }: {
         className="min-h-0 flex-1 touch-pan-y space-y-2.5 overflow-y-auto overscroll-contain pr-1 [-webkit-overflow-scrolling:touch]">
         {messages.length === 0 && !pending && (
           <div className="flex items-start gap-2">
-            <img src={penguinSmall.src} alt="" className="h-8 w-8 shrink-0 object-contain" />
+            <img decoding="async" src={penguinSmall.src} alt="" className="h-8 w-8 shrink-0 object-contain" />
             <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-tl-sm bg-[var(--surface2)] px-3 py-2 text-sm leading-relaxed">
               {state.isOwner
                 ? `你好呀 zoyare，我是 Pengu，你的知识库小助手 🐧\n你写进学习日志的东西都喂给我了，随时问我学了什么、某篇笔记记了什么，我会注明来自哪天哪篇。也能告诉你今天学什么、陪你专注、打卡喂食。`
@@ -1022,7 +1022,7 @@ function ChatPane({ state, say, onDirective, onCelebrate, onAnim }: {
         )}
         {messages.map((m) => (
           <div key={m.id} className={`flex items-start gap-2 ${m.role === "me" ? "flex-row-reverse" : ""} ${freshIds.has(m.id) ? "chat-msg-in" : ""}`}>
-            {m.role === "pet" && <img src={penguinSmall.src} alt="" className="h-8 w-8 shrink-0 object-contain" />}
+            {m.role === "pet" && <img decoding="async" src={penguinSmall.src} alt="" className="h-8 w-8 shrink-0 object-contain" />}
             <div className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm leading-relaxed ${
               m.role === "me"
                 ? "rounded-tr-sm bg-[var(--red)] text-white"
@@ -1033,7 +1033,7 @@ function ChatPane({ state, say, onDirective, onCelebrate, onAnim }: {
         ))}
         {quizMsgs.map((m) => (
           <div key={m.id} className={`chat-msg-in flex items-start gap-2 ${m.role === "me" ? "flex-row-reverse" : ""}`}>
-            {m.role === "pet" && <img src={penguinSmall.src} alt="" className="h-8 w-8 shrink-0 object-contain" />}
+            {m.role === "pet" && <img decoding="async" src={penguinSmall.src} alt="" className="h-8 w-8 shrink-0 object-contain" />}
             <div className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm leading-relaxed ${
               m.role === "me" ? "rounded-tr-sm bg-[var(--red)] text-white" : "rounded-tl-sm bg-[var(--amber-soft)]"}`}>
               {m.text}
@@ -1058,7 +1058,7 @@ function ChatPane({ state, say, onDirective, onCelebrate, onAnim }: {
         )}
         {typing && pending && (
           <div className="chat-msg-in flex items-start gap-2" role="status" aria-live="polite" aria-label="Pengu 正在思考" data-thinking-bubble>
-            <img src={penguinSmall.src} alt="" className="chat-thinking-img h-10 w-10 shrink-0 object-contain" />
+            <img decoding="async" src={penguinSmall.src} alt="" className="chat-thinking-img h-10 w-10 shrink-0 object-contain" />
             <div className="rounded-2xl rounded-tl-sm border-[1.5px] border-[var(--border)] bg-[var(--ice-soft)] px-3.5 py-2.5 text-sm font-extrabold text-[var(--navy)] shadow-[var(--shadow)]">
               {slow ? "网络有点慢，我还在想…" : pending.thinking}
               <span className="typing-dot" /><span className="typing-dot" /><span className="typing-dot" />

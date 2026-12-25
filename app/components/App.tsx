@@ -8,6 +8,7 @@ import { Pet } from "./Pet";
 import { BadgeWall } from "./Badges";
 import { PLAN_NOTES, PLAN_START, PLAN_DAYS, RESOURCES, ROAD, addDaysStr, dateLabel } from "./content";
 import { penguinMain, penguinSmall } from "./penguin-assets";
+import { applyLang, savedLang, type Lang } from "./i18n";
 
 type Page = "home" | "projects" | "log" | "about";
 
@@ -99,7 +100,7 @@ function ContactSheet({ onClose }: { onClose: () => void }) {
         className="absolute inset-0 bg-black/45" />
       <div className="card relative mx-3 mb-3 w-full max-w-sm p-5 pb-safe sm:mb-0">
         <div className="mb-3 flex items-start gap-3">
-          <img src={penguinSmall.src} alt="" className="h-12 w-12 object-contain" />
+          <img decoding="async" src={penguinSmall.src} alt="" className="h-12 w-12 object-contain" />
           <div className="min-w-0 flex-1">
             <h2 className="font-display text-[22px] leading-tight">联系我</h2>
             <p className="text-sm font-bold text-[var(--dim)]">实习机会、项目交流，或者单纯想聊聊企鹅，都欢迎。</p>
@@ -124,6 +125,29 @@ const NAV: { key: Page; label: string }[] = [
 
 export function App() {
   const [page, setPage] = useState<Page>("home");
+  const [lang, setLang] = useState<Lang>("zh");
+  useEffect(() => {
+    const l = savedLang();
+    setLang(l);
+    if (l === "en") applyLang("en");
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => { /* PWA 可选 */ });
+    }
+  }, []);
+  useEffect(() => {
+    // 访问统计：每页每会话只报一次，只计数不存任何访客标识
+    try {
+      const k = `hp-view-${page}`;
+      if (sessionStorage.getItem(k)) return;
+      sessionStorage.setItem(k, "1");
+    } catch { /* ignore */ }
+    fetch("/api/analytics", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ page }), keepalive: true }).catch(() => { /* ignore */ });
+  }, [page]);
+  const toggleLang = () => {
+    const next: Lang = lang === "en" ? "zh" : "en";
+    setLang(next);
+    applyLang(next);
+  };
   const [contactOpen, setContactOpen] = useState(false);
   const state = useQuery({ queryKey: ["state"], queryFn: () => api.getState({}) });
 
@@ -139,7 +163,7 @@ export function App() {
         <div className="mx-auto flex max-w-5xl items-center gap-2 px-4 py-2.5">
           <button type="button" onClick={() => go("home")} aria-label="回到首页"
             className="flex shrink-0 items-center gap-2">
-            <img src={penguinSmall.src} alt="" className="h-9 w-9 object-contain" />
+            <img decoding="async" src={penguinSmall.src} alt="" className="h-9 w-9 object-contain" />
             <span className="text-left leading-tight">
               <span className="hidden whitespace-nowrap font-display text-base min-[420px]:block sm:text-lg">Hello<span className="text-[var(--red)]">,</span> Penguin</span>
               <span className="hidden text-[11px] font-bold text-[var(--dim)] sm:block">zoyare 的个人网站</span>
@@ -154,6 +178,10 @@ export function App() {
                 {n.label}
               </button>
             ))}
+            <button type="button" onClick={toggleLang} aria-label="Switch language / 切换语言"
+              className="whitespace-nowrap rounded-full bg-[var(--surface2)] px-2 py-1.5 text-[13px] font-extrabold text-[var(--dim)] transition-transform active:scale-95 sm:px-3 sm:text-sm">
+              {lang === "en" ? "中文" : "EN"}
+            </button>
             <button type="button" onClick={() => setContactOpen(true)}
               aria-haspopup="dialog" aria-expanded={contactOpen}
               className="whitespace-nowrap rounded-full bg-[var(--ice-soft)] px-2 py-1.5 text-[13px] font-extrabold text-[var(--navy)] transition-transform active:scale-95 sm:px-4 sm:text-sm">
@@ -166,7 +194,7 @@ export function App() {
       <main className="relative z-[2] mx-auto max-w-5xl px-4 pb-28">
         {state.isPending && (
           <div className="py-24 text-center">
-            <img src={penguinMain.src} alt="" className="mx-auto h-28 w-28 object-contain" />
+            <img decoding="async" src={penguinMain.src} alt="" className="mx-auto h-28 w-28 object-contain" />
             <p className="mt-3 font-bold text-[var(--dim)]">小企鹅正在从云端游过来…</p>
           </div>
         )}
@@ -282,7 +310,7 @@ function Home({ state, go }: { state: State; go: (p: Page) => void }) {
             <span className="hero-penguin-stage relative mx-auto block w-[86%]">
               <span className="hero-penguin-float relative block">
                 <span key={jumpKey} className={`relative block ${jumpKey > 0 ? "hero-penguin-jump" : ""}`}>
-                  <img src={penguinMain.src} alt="可爱的小企鹅形象" draggable={false}
+                  <img decoding="async" src={penguinMain.src} alt="可爱的小企鹅形象" draggable={false}
                     className="block w-full object-contain drop-shadow-[0_14px_18px_rgba(34,49,64,.22)]" />
                   <span className="hero-penguin-eyelid hero-penguin-eyelid-left" aria-hidden />
                   <span className="hero-penguin-eyelid hero-penguin-eyelid-right" aria-hidden />
@@ -1215,6 +1243,51 @@ function MessageBoard({ state }: { state: State }) {
   );
 }
 
+/* ================= 访问统计（仅主人可见） ================= */
+function AnalyticsCard() {
+  const q = useQuery({
+    queryKey: ["analytics"],
+    queryFn: async () => {
+      const r = await fetch("/api/analytics", { cache: "no-store" });
+      const d = await r.json().catch(() => null);
+      if (!r.ok || !d?.ok) throw new Error("unavailable");
+      return d.data as { total: number; pages: Record<string, number>; days: Record<string, number>; updatedAt: string };
+    },
+  });
+  const labels: Record<string, string> = { home: "首页", projects: "项目", log: "学习日志", about: "关于我" };
+  const days = q.data ? Object.entries(q.data.days).sort().slice(-7) : [];
+  return (
+    <>
+      <SectionTitle title="访问统计" sub="只有主人能看到 · 只计数，不存 IP 和访客信息" />
+      <div className="card p-5">
+        {q.isPending && <p className="font-bold text-[var(--dim)]">统计加载中…</p>}
+        {q.error && <p className="font-bold text-[var(--dim)]">统计暂时读不到，稍后再看。</p>}
+        {q.data && (
+          <>
+            <div className="flex flex-wrap items-baseline gap-2">
+              <span className="font-display text-[34px]">{q.data.total}</span>
+              <span className="font-extrabold text-[var(--dim)]">总访问量</span>
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              {Object.entries(q.data.pages).map(([k, v]) => (
+                <div key={k} className="rounded-2xl bg-[var(--surface2)] px-3.5 py-2.5 text-center">
+                  <div className="font-display text-xl">{v}</div>
+                  <div className="text-[12px] font-extrabold text-[var(--dim)]">{labels[k] ?? k}</div>
+                </div>
+              ))}
+            </div>
+            {days.length > 0 && (
+              <p className="mt-3 text-sm font-bold text-[var(--dim)]">
+                近 7 天：{days.map(([d, n]) => `${d.slice(5)} ${n} 次`).join(" · ")}
+              </p>
+            )}
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+
 /* ================= About ================= */
 function About({ state }: { state: State }) {
   const [openQa, setOpenQa] = useState(0);
@@ -1228,7 +1301,7 @@ function About({ state }: { state: State }) {
       <div className="mt-5 grid gap-3 lg:grid-cols-[1.2fr_.8fr]">
         <div className="card p-5">
           <div className="flex items-center gap-4">
-            <img src={penguinMain.src} alt="小企鹅形象" className="h-24 w-24 shrink-0 object-contain" />
+            <img decoding="async" loading="lazy" src={penguinMain.src} alt="小企鹅形象" className="h-24 w-24 shrink-0 object-contain" />
             <h2 className="font-display text-[26px]">你好，我是 zoyare</h2>
           </div>
           <div className="mt-3 space-y-2.5 leading-relaxed text-[var(--dim)]">
@@ -1275,6 +1348,10 @@ function About({ state }: { state: State }) {
             <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">实习机会、项目交流，或者单纯想聊聊企鹅，都欢迎。</p>
             <div className="mt-3">
               <ContactButtons />
+              <a href="/resume-zoyare.pdf" download="resume-zoyare.pdf"
+                className="btn-ghost mt-2 w-full justify-center active:scale-95">
+                📄 下载简历 PDF
+              </a>
             </div>
           </div>
         </div>
@@ -1284,6 +1361,8 @@ function About({ state }: { state: State }) {
       <div className="card p-5">
         <BadgeWall badges={state.badges ?? []} />
       </div>
+
+      {state.isOwner && <AnalyticsCard />}
 
       <MessageBoard state={state} />
 

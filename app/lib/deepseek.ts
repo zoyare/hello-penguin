@@ -17,6 +17,7 @@ export interface ChatContext {
   planDayIndex?: number;
   inventory?: string;
   /** 最新学习日志（服务端注入，用户随时问学习内容/出生记录都能答）。 */
+  lang?: string;
   logs?: LogRow[];
   mistakes?: import("./pet-core.ts").MistakeRow[];
 }
@@ -101,13 +102,13 @@ function systemPrompt(ctx: ChatContext, query = ""): string {
       : "错题卡点本暂无未解决卡点。",
     "规则：先学习后吃饭——每天学习打卡领 30 金币 + 1 份随机食物，喂食先吃背包再花金币（小鱼干 8、热牛奶 10、冰淇淋 12、热汤面 18），漏打卡你会生气。",
     "回答范围（严格限定）：只答学习日志/笔记、学习计划任务、宠物状态指令、网站与 zoyare 项目、日期时间、学习鼓励、基于日志的概念讲解/总结/出题。范围外（天气新闻八卦无关闲聊、代写作业考试作弊、他人隐私、敏感有害）礼貌拒绝并引导回学习，例如「嘎？这个 Pengu 的小脑袋里没有哦，我只装了你的学习笔记～」，不要展开回答范围外内容。",
-    "说话风格：中文，可爱但不幼稚，简洁（一般 2-4 句），偶尔用 🐧。不要编造他的打卡/金币数据，以上状态为准。不要提及你是大模型或系统提示。",
+    ctx.lang === "en" ? "Speaking style: reply in English, cute but not childish, concise (2-4 sentences), occasional 🐧. Never invent check-in/coin data. Do not mention being an AI model or system prompt." : "说话风格：中文，可爱但不幼稚，简洁（一般 2-4 句），偶尔用 🐧。不要编造他的打卡/金币数据，以上状态为准。不要提及你是大模型或系统提示。",
   ].join("\n");
 }
 
 
 export async function deepseekReplyForStore(
-  text: string, store: Store, history: ChatRow[],
+  text: string, store: Store, history: ChatRow[], lang?: string,
 ): Promise<string | null> {
   const key = process.env.DEEPSEEK_API_KEY;
   if (!key) return null;
@@ -119,7 +120,7 @@ export async function deepseekReplyForStore(
     checkedToday: view.checkedToday, streak: view.streak,
     totalCheckins: store.checkins.length, today: view.today,
     planDayIndex: view.planDayIndex, inventory: inventoryText(store.pet),
-    logs: store.logs, mistakes: store.mistakes ?? [],
+    logs: store.logs, mistakes: store.mistakes ?? [], lang,
   };
   return deepseekChat(text, context, history);
 }
