@@ -319,8 +319,15 @@ await test("env 未配置时写操作明确报错不回退 anon 写", async () =
     assert.equal(data.code, "config_missing");
     assert.ok(data.missing.includes("SUPABASE_SERVICE_ROLE_KEY"));
     assert.equal(writeCalls, before);
+    // 读状态也不回退 publishable：RLS 收紧后 anon 无权读含聊天的
+    // pet_state，应明确待配置且不发出任何 Supabase 请求。
+    lastSupabaseHeaders = { sentinel: "untouched" };
     const state = await (await stateRoute.GET(req("/api/pet/state"))).json();
     assert.equal(state.state.config.writeConfigured, false);
+    assert.ok(state.state.config.missing.includes("SUPABASE_SERVICE_ROLE_KEY"));
+    assert.deepEqual(state.state.chat, []);
+    assert.deepEqual(lastSupabaseHeaders, { sentinel: "untouched" },
+      "secret 缺失时不得用 publishable key 回退读 pet_state");
   } finally {
     process.env.SUPABASE_SERVICE_ROLE_KEY = saved;
   }

@@ -1,6 +1,8 @@
 // Supabase 唯一数据源的服务端读写层。
-// 读：service_role 优先，缺失时 publishable 只读；写：必须 service_role，
-// 绝不静默回退 anon 写。整份 Store 用 updated_at 做 CAS，冲突重读重试。
+// 读/写都必须 service_role（secret key）：pet_state.state 含聊天记录，
+// RLS 收紧后 anon 对 pet_state 无任何权限，publishable 回退读必然失败
+// 或读到空行误导访客，故 secret 缺失时明确返回待配置状态，不回退。
+// 整份 Store 用 updated_at 做 CAS，冲突重读重试。
 import {
   appendChatMessages, applyAddLog, applyCheckin, applyDeleteLog, applyFeed,
   applyFocusComplete, applyMarkReminded, applyPlay, applyRenamePet,
@@ -12,7 +14,7 @@ import {
 } from "./pet-core.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { configStatus, publishableKey, serviceRoleKey, supabaseUrl } from "./pet-auth.ts";
+import { configStatus, serviceRoleKey, supabaseUrl } from "./pet-auth.ts";
 
 export class PetApiError extends Error {
   status: number;
@@ -62,9 +64,11 @@ async function readRow(key: string): Promise<PetStateRow | null> {
 
 export async function readPetState(isOwner: boolean): Promise<State> {
   const config = configStatus();
-  const key = serviceRoleKey() || publishableKey();
+  const key = serviceRoleKey();
   if (!supabaseUrl() || !key) {
-    // env 未配置时返回默认状态 + 待配置提示，站点可读不白屏。
+    // secret key 未配置：不回退 publishable 读 pet_state（RLS 收紧后
+    // anon 无权读含聊天的表），返回默认状态 + config 待配置标记，
+    // 前端据此提示「主人模式待配置」，不拿假数据冒充真实状态。
     return stateFromStore(defaultStore(), false, config);
   }
   const row = await readRow(key);
@@ -297,7 +301,7 @@ async function chatCommand(textRaw: string, deepseek?: DeepseekFn): Promise<Chat
       coins: snapshot.pet.coins, hunger: snapshot.pet.hunger, mood: snapshot.pet.mood,
       energy: snapshot.pet.energy, level: snapshot.pet.level, angry: !!snapshot.pet.angry,
       inventoryText: inventoryText(snapshot.pet),
-    }, snapshot.checkins)}${ai ? "" : "\n（DeepSeek 未配置或暂时不可用，这是本地问答回复）"}`;
+    }, snapshot.checkins, snapshot.logs)}${ai ? "" : "\n（DeepSeek 未配置或暂时不可用，这是本地问答回复）"}`;
     return transact((store) => {
       const [userMsg, petMsg] = appendChatMessages(store, [
         { role: "me", text }, { role: "pet", text: reply },

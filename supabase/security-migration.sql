@@ -1,4 +1,8 @@
--- Hello, Penguin 安全版迁移：访客只读，主人写操作走 Vercel 服务端 API。
+-- Hello, Penguin 安全版迁移：访客只读公开内容，主人写操作走 Vercel 服务端 API。
+-- 隐私要点：pet_state.state JSON 内含聊天记录，anon 对 pet_state 与
+-- chat_messages 无任何权限（连 SELECT 都没有），访客拿 publishable key
+-- 直连 REST 也读不到聊天；宠物状态由服务端用 secret key 读取后，
+-- 经 GET /api/pet/state 对访客只返回公开字段（chat=[]）。
 --
 -- ⚠️ 执行时机（非常重要）：
 -- 1. 先在 Vercel 项目 Settings → Environment Variables 填好
@@ -35,34 +39,43 @@ create table if not exists public.chat_messages (
 );
 alter table public.chat_messages enable row level security;
 
--- RLS 收紧：anon（publishable key / 访客）只能 SELECT，
--- insert/update/delete 全部撤销；写入只允许服务端 service_role。
+-- RLS 收紧：
+-- - pet_state / chat_messages：anon 无任何权限。pet_state.state 含聊天
+--   记录，若给 anon SELECT，访客直连 REST 即可读全部聊天，与 API 层
+--   访客 chat=[] 的隐私目标矛盾；宠物公开状态由服务端 secret key
+--   读取后过滤返回，不需要 anon 直读。
+-- - checkins / study_logs：保留 anon 只读 SELECT。打卡日期与学习日志
+--   本就在网站公开页展示，无隐私内容；写权限全部撤销。
+-- 写入只允许服务端 service_role（绕过 RLS，不受影响）。
 alter table public.pet_state enable row level security;
 alter table public.checkins enable row level security;
 alter table public.study_logs enable row level security;
+-- chat_messages 的 RLS 已在建表处启用。
 
+-- 清掉旧版全开放 policy 与上一版 anon read policy，保证幂等重跑
+-- （含已执行过旧版 SQL 的库：重跑本文件即可收回 pet_state/chat 读权限）。
 drop policy if exists "anon all pet_state" on public.pet_state;
 drop policy if exists "anon all checkins" on public.checkins;
 drop policy if exists "anon all study_logs" on public.study_logs;
+drop policy if exists "anon all chat_messages" on public.chat_messages;
 drop policy if exists "anon read pet_state" on public.pet_state;
 drop policy if exists "anon read checkins" on public.checkins;
 drop policy if exists "anon read study_logs" on public.study_logs;
 drop policy if exists "anon read chat_messages" on public.chat_messages;
 
-create policy "anon read pet_state" on public.pet_state
-  for select to anon using (true);
+-- 仅公开内容保留 anon 只读
 create policy "anon read checkins" on public.checkins
   for select to anon using (true);
 create policy "anon read study_logs" on public.study_logs
   for select to anon using (true);
-create policy "anon read chat_messages" on public.chat_messages
-  for select to anon using (true);
+-- pet_state / chat_messages 不建任何 anon policy。
 
-revoke insert, update, delete on public.pet_state from anon;
+revoke all on public.pet_state from anon;
+revoke all on public.chat_messages from anon;
+-- authenticated 同样无权读含聊天的表（本站不使用 Supabase Auth 登录）
+revoke all on public.pet_state from authenticated;
+revoke all on public.chat_messages from authenticated;
 revoke insert, update, delete on public.checkins from anon;
 revoke insert, update, delete on public.study_logs from anon;
-revoke insert, update, delete on public.chat_messages from anon;
-grant select on public.pet_state to anon;
 grant select on public.checkins to anon;
 grant select on public.study_logs to anon;
-grant select on public.chat_messages to anon;

@@ -31,7 +31,7 @@ npm test      # 宠物逻辑回归测试（隔离数据）
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY` = anon public key
 5. 在 Vercel 里 Redeploy 一次即可；打卡后在 Supabase 的 `pet_state` 表能看到数据即成功。
 
-> 注意：anon/publishable key 是公开密钥，可以放前端；安全迁移后它只能读数据。secret key（`sb_secret_`）绝不能放前端或 GitHub，只能填 Vercel 服务端环境变量（见下一节）。
+> 注意：anon/publishable key 是公开密钥，可以放前端；安全迁移后它只能读公开的打卡与学习日志，读不到含聊天记录的 `pet_state`。secret key（`sb_secret_`）绝不能放前端或 GitHub，只能填 Vercel 服务端环境变量（见下一节）。
 
 ## 配置安全版主人模式（访客只读，必填）
 
@@ -45,9 +45,9 @@ npm test      # 宠物逻辑回归测试（隔离数据）
    - 可选 `PET_COOKIE_SECRET`：不填则用 `PET_SYNC_SECRET` 签名 Cookie
 3. 在 Vercel 里 **Redeploy** 一次。
 4. 打开正式版，点小企鹅面板里的「🔒 主人解锁」，输入 PIN，实际测试一次喂食/陪玩/写日志能成功。
-5. 确认第 4 步成功后，再到 Supabase **SQL Editor** 执行 `supabase/security-migration.sql`，把数据库权限收紧为访客只读。**顺序不要反**：先执行 SQL 而服务端密钥没配好，会把主人锁在门外。
+5. 确认第 4 步成功后，再到 Supabase **SQL Editor** 执行 `supabase/security-migration.sql`，收紧数据库权限：`pet_state`（内含聊天记录）与 `chat_messages` 对访客（anon）**无任何权限**，连读都不行；`checkins`/`study_logs` 保留访客只读（打卡与学习日志本就公开）；所有写入只走服务端 secret key。宠物公开状态由服务端读出后过滤返回，访客不需要直连数据库。**顺序不要反**：先执行 SQL 而服务端密钥没配好，会把主人锁在门外。SQL 幂等，可重复运行（已执行过旧版的，重跑即可收回 `pet_state` 的访客读权限）。
 
-未完成上面配置时，站点仍可打开看小企鹅，面板会提示「主人模式待配置」，写操作会被服务端拒绝（不会静默回退到访客可写）。
+未完成上面配置时，站点仍可打开，面板会提示「主人模式待配置」，读写都不会回退到 publishable key（不会拿默认数据冒充真实状态，也不会静默回退到访客可写）。
 
 ## 一次性数据迁移 importStore（云端版覆盖 Supabase）
 
