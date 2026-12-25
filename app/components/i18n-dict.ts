@@ -708,4 +708,8 @@ export const DICT: Record<string, string> = {
 "穿着呢 · 点脱下": "Wearing · tap to remove",
 "已拥有 · 点穿上": "Owned · tap to wear",
 "全部脱下": "Remove all",
+"📈 学习进度": "📈 Learning progress",
+"12 周总进度": "12-week progress",
+"每周完成度（打卡天数 / 7）": "Weekly completion (check-ins / 7)",
+"技能雷达（活动量估算）": "Skill radar (activity estimate)",
 };

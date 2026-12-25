@@ -37,3 +37,19 @@ test("1 换装：面板商店与身上叠加，访客购买走主人守卫", () 
   assert.match(pet,/pet\.name === "小企鹅" \? "Pengu"/);
 });
 console.log(`features4: ${passed} passed`);
+
+import { weeklyProgress, overallProgress, skillRadar } from "../app/lib/progress.ts";
+test("2 进度：12 周条形按真实打卡/日志，未来周为 0", () => {
+  const weeks = weeklyProgress("2026-12-28", ["2026-12-28","2026-12-29","2027-01-04"], [{date:"2026-12-29"}], "2027-01-05");
+  assert.equal(weeks.length,12); assert.equal(weeks[0].checkins,2); assert.equal(weeks[0].logs,1);
+  assert.equal(weeks[1].state,"current"); assert.equal(weeks[11].percent,0);
+  assert.equal(overallProgress(weeks),4);
+});
+test("2 雷达：无记录全低、相关日志涨对应轴且封顶 100", () => {
+  const empty=skillRadar({logs:[]}); assert.ok(empty.every(x=>x.value===0));
+  const many=skillRadar({logs:Array.from({length:30},()=>({tags:"Python,FastAPI",title:"Python FastAPI",body:"RAG 大模型 C++ 算法 Git 复盘"})),stats:{quizCorrect:9,focusCount:9},totalCheckins:50});
+  assert.ok(many.every(x=>x.value<=100)); assert.ok(many.find(x=>x.label==="Python").value>50);
+  const app=readFileSync(new URL("../app/components/App.tsx",import.meta.url),"utf8");
+  assert.match(app,/技能雷达（活动量估算）/); assert.match(app,/每周完成度/);
+});
+console.log(`features4 cumulative: ${passed} passed`);

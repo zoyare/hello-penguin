@@ -10,6 +10,7 @@ import { PLAN_NOTES, PLAN_START, PLAN_DAYS, RESOURCES, ROAD, addDaysStr, dateLab
 import { penguinMain, penguinSmall } from "./penguin-assets";
 import { applyLang, savedLang, type Lang } from "./i18n";
 import { weekStats } from "../lib/poster";
+import { overallProgress, skillRadar, weeklyProgress } from "../lib/progress";
 
 type Page = "home" | "projects" | "log" | "about";
 
@@ -853,6 +854,65 @@ function WeeklyPoster({ state }: { state: State }) {
 }
 
 /* ================= Study log ================= */
+function ProgressViz({ state }: { state: State }) {
+  const weeks = weeklyProgress(PLAN_START, state.checkins, state.logs, state.pet.today);
+  const overall = overallProgress(weeks);
+  const skills = skillRadar({ logs: state.logs, stats: state.stats, badges: state.badges, mistakes: state.mistakes, totalCheckins: state.pet.totalCheckins });
+  const cx = 110, cy = 96, R = 68;
+  const point = (i: number, v: number) => {
+    const a = -Math.PI / 2 + (i * Math.PI * 2) / skills.length;
+    return `${(cx + Math.cos(a) * R * v / 100).toFixed(1)},${(cy + Math.sin(a) * R * v / 100).toFixed(1)}`;
+  };
+  return (
+    <section className="card mt-5 p-5" aria-label="学习进度可视化">
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <h2 className="font-display text-[22px]">📈 学习进度</h2>
+        <span className="text-sm font-bold text-[var(--dim)]">12 周总进度</span>
+        <b className="font-round text-2xl text-[var(--red)]">{overall}%</b>
+        <span className="text-sm font-bold text-[var(--dim)]">{weeks.reduce((n, w) => n + w.checkins, 0)} / 84 天打卡</span>
+      </div>
+      <div className="mt-3 h-3 overflow-hidden rounded-full bg-[var(--surface2)]" role="progressbar" aria-valuenow={overall} aria-valuemin={0} aria-valuemax={100} aria-label="12 周总进度">
+        <div className="h-full rounded-full bg-[var(--green)] transition-all" style={{ width: `${overall}%` }} />
+      </div>
+      <div className="mt-5 grid gap-6 md:grid-cols-[1.35fr_1fr]">
+        <div>
+          <h3 className="font-extrabold">每周完成度（打卡天数 / 7）</h3>
+          <div className="mt-3 grid gap-1.5">
+            {weeks.map((w) => (
+              <div key={w.week} className="flex items-center gap-2 text-[12px] font-bold" title={`第 ${w.week} 周 ${w.start} 至 ${w.end}：打卡 ${w.checkins} 天，日志 ${w.logs} 篇`}>
+                <span className="w-8 shrink-0 text-[var(--dim)]">W{w.week}</span>
+                <span className="h-3.5 flex-1 overflow-hidden rounded-full bg-[var(--surface2)]">
+                  <span className="block h-full rounded-full" style={{ width: `${w.percent}%`, background: w.state === "current" ? "var(--red)" : w.state === "missed" ? "var(--amber)" : "var(--green)" }} />
+                </span>
+                <span className="w-16 shrink-0 text-right text-[var(--dim)]">{w.checkins}/7 · {w.logs} 篇</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div>
+          <h3 className="font-extrabold">技能雷达（活动量估算）</h3>
+          <svg viewBox="0 0 220 192" className="mx-auto mt-1 w-full max-w-[280px]" role="img"
+            aria-label={`技能雷达：${skills.map((x) => `${x.label} ${x.value}`).join("，")}`}>
+            {[25, 50, 75, 100].map((v) => (
+              <polygon key={v} points={skills.map((_, i) => point(i, v)).join(" ")} fill="none" stroke="var(--border)" strokeWidth="1" />
+            ))}
+            <polygon points={skills.map((x, i) => point(i, Math.max(x.value, 3))).join(" ")}
+              fill="rgba(217,56,75,.22)" stroke="var(--red)" strokeWidth="2" strokeLinejoin="round" />
+            {skills.map((x, i) => {
+              const a = -Math.PI / 2 + (i * Math.PI * 2) / skills.length;
+              const lx = cx + Math.cos(a) * (R + 18), ly = cy + Math.sin(a) * (R + 14);
+              return <text key={x.label} x={lx} y={ly} textAnchor="middle" fontSize="11" fontWeight="800" fill="var(--dim)">{x.label} {x.value}</text>;
+            })}
+          </svg>
+          <p className="text-[12px] font-bold leading-relaxed text-[var(--dim)]">
+            雷达不是考试分数：按真实日志标签、打卡、自测、专注、徽章与已解决卡点估算活动量，写得越多涨得越快。
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function StudyLog({ state }: { state: State }) {
   const pet = state.pet;
   const checked = useMemo(() => new Set(state.checkins), [state.checkins]);
@@ -959,6 +1019,8 @@ function StudyLog({ state }: { state: State }) {
           <span><i className="mr-1 inline-block h-3 w-3 rounded bg-[var(--ice-soft)] align-[-2px]" />周日复盘 / 休息</span>
         </div>
       </div>
+
+      <ProgressViz state={state} />
 
       <div className="mt-6 flex flex-wrap items-center gap-2">
         {["全部", "Python", "FastAPI", "AI", "C++ 算法", "复盘"].map((t) => (
