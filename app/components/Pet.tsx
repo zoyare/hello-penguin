@@ -895,8 +895,8 @@ function ChatPane({ state, say, onDirective, onCelebrate, onAnim }: {
     setInput("");
     const sentAt = Date.now();
     api.chat({ text: t }).then(async (r) => {
-      // 快速指令也让思考气泡至少短暂可见（约 450ms），不故意拖慢正常回复
-      const wait = 450 - (Date.now() - sentAt);
+      // 快速指令也让思考气泡至少短暂可见（约 300ms），回复一到立刻替换，不做额外人工延迟
+      const wait = 300 - (Date.now() - sentAt);
       if (wait > 0) await new Promise((res) => window.setTimeout(res, wait));
       window.clearTimeout(slowTimer.current);
       setSlow(false);

@@ -222,7 +222,7 @@ await test("思考气泡：文案随问题类型变化且发送即出现", async
   const pet = readFileSync(new URL("../app/components/Pet.tsx", import.meta.url), "utf8");
   assert.match(pet, /data-thinking-bubble/, "思考气泡有明确标记");
   assert.match(pet, /thinkingText\(t\)/, "发送时按问题类型生成思考文案");
-  assert.match(pet, /450 - \(Date\.now\(\) - sentAt\)/, "快速指令思考气泡至少短暂可见");
+  assert.match(pet, /300 - \(Date\.now\(\) - sentAt\)/, "思考气泡最少停留约300ms，回复一到立刻替换");
   assert.match(pet, /chat-thinking-img/, "企鹅歪头眨眼动画");
 });
 
