@@ -7,7 +7,7 @@ import {
   localReply, makeQuiz, migrateOldStore,
   optimisticCheckin, optimisticFeed, optimisticFocusComplete, optimisticPlay,
   optimisticRenamePet, optimisticSetReminder, optimisticSleepToggle, stateFromStore,
-  thinkingText, isLocalFastQuestion, applyFocusComplete, applyAddLog,
+  thinkingText, isLocalFastQuestion, isInScopeQuestion, refusalReply, REFUSAL_LINES, applyFocusComplete, applyAddLog,
 } from "../app/lib/pet-core.ts";
 import { evaluateBadges, syncBadgeUnlocks, maxStreakInfo } from "../app/lib/badges.ts";
 
@@ -313,6 +313,18 @@ await test("聊天本地快速路径分类：事实问题走本地，解释类�
   for (const q of ["解释一下二分查找原理", "为什么 FastAPI 快？", "帮我写一段代码"]) {
     assert.equal(isLocalFastQuestion(q), false, q);
   }
+});
+
+await test("Pengu 回答范围：范围外拒绝轮换，范围内放行", async () => {
+  for (const q of ["今天天气怎么样？", "讲个笑话", "帮我写作业", "考试答案是什么", "某明星的手机号是多少", "推荐一部电影"]) {
+    assert.equal(isInScopeQuestion(q), false, q);
+  }
+  for (const q of ["解释一下二分查找原理", "总结我的学习日志", "今天学什么？", "我最近学了什么？", "好累想放弃，鼓励我一下", "这个网站的项目怎么讲？"]) {
+    assert.equal(isInScopeQuestion(q), true, q);
+  }
+  const lines = new Set(["天气", "笑话", "新闻", "八卦", "彩票", "电影"].map((q) => refusalReply(q)));
+  assert.ok(lines.size >= 3, "拒绝话术应轮换多句");
+  assert.ok([...lines].every((l) => REFUSAL_LINES.includes(l)));
 });
 
 console.log(`\n全部 ${passed} 项测试通过`);

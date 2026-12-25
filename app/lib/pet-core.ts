@@ -525,8 +525,7 @@ export function localReply(t: string, pet: LocalReplyPet, dates: string[], logs:
     if (dayIndex < PLAN_DAYS) return `今天是计划第 ${dayIndex + 1} 天 / 84 天，第 ${Math.floor(dayIndex / 7) + 1} 周。按路线图推进，学完记得打卡领金币喂我。`;
     return "12 周计划已经走完啦，接下来是简历与投递冲刺，我陪你。";
   }
-  if (/河南|足球/.test(t)) return "河南队，加油！⚽ zoyare 是河南队球迷，也支持德国队和英格兰队。比赛日最开心。";
-  if (/笑话/.test(t)) return "为什么企鹅不用上网？因为它已经在冰（bing）上了。🐧";
+  if (/河南|足球|笑话/.test(t)) return refusalReply(t);
   if (/你饿|饿不饿|想吃/.test(t))
     return pet.hunger < 40 ? `有点饿啦，饱腹只有 ${Math.round(pet.hunger)}。完成今天任务打卡领食物喂我吧。` : `还不饿，饱腹 ${Math.round(pet.hunger)}，肚子圆滚滚的。`;
   if (/状态|怎么样/.test(t))
@@ -538,7 +537,7 @@ export function localReply(t: string, pet: LocalReplyPet, dates: string[], logs:
     const r = op === "+" ? a + b : op === "-" ? a - b : op === "/" ? (b === 0 ? NaN : a / b) : a * b;
     return Number.isNaN(r) ? "除数不能是 0 哦。" : `${a} ${op} ${b} = ${Math.round(r * 100) / 100}。算完啦，继续学习吧。`;
   }
-  return "唔，这个我还不太懂。问我「今天学什么」「我有多少金币」，或者说「打卡」「喂我吃面」「陪我玩」，我都能真的执行。";
+  return refusalReply(t);
 }
 
 
@@ -695,6 +694,33 @@ export function thinkingText(text: string): string {
   if (/今天学什么|任务|计划|路线/.test(t)) return "翻翻学习计划…";
   if (/打卡|学完了|喂|吃面|吃鱼|摸摸|滑冰|转圈|睡觉|叫醒|专注/.test(t)) return "收到，马上办…";
   return "让我想想…";
+}
+
+/* ---------- Pengu 回答范围 ----------
+ * 只答：学习日志/笔记、学习计划任务、宠物状态指令、网站与 zoyare 项目、
+ * 日期时间、学习鼓励、基于日志的概念讲解/总结/出题。
+ * 范围外本地拦截不调 DeepSeek 省额度；DeepSeek 提示同样限定。 */
+export const REFUSAL_LINES = [
+  "嘎？这个 Pengu 的小脑袋里没有哦，我只装了你的学习笔记～问我「最近学了什么」试试？🐧",
+  "唔…这个超出我的冰屋范围啦。我是你的知识库小助手，只陪你学习：查笔记、看计划、考考你，都可以哦。",
+  "扑棱扑棱～这个我答不了，我的小翅膀只翻得动学习日志。要不我考你一道复习题？",
+  "嘎嘎，这个不在 Pengu 的菜单上。我的菜单是：学习笔记、今日任务、宠物状态，还有给你加油打气！",
+  "这个嘛，我的冰块脑袋里没存哦。把精力留给学习吧——今天的任务完成了吗？打卡领金币喂我呀。",
+  "唔，我只是一只专注学习的小企鹅，这个帮不上忙。问我日志里记了什么，我立刻翻给你看！",
+] as const;
+export function refusalReply(text: string): string {
+  let h = 0;
+  for (const ch of text) h = (h * 31 + ch.codePointAt(0)!) >>> 0;
+  return REFUSAL_LINES[h % REFUSAL_LINES.length];
+}
+const OUT_OF_SCOPE_RE = /天气|下雨|气温|新闻|热搜|八卦|明星|绯闻|彩票|股票|基金|币价|房价|代写|帮我写作业|写完作业|考试答案|作弊|偷看|手机号|身份证|家庭住址|他家地址|密码是多少|违法|毒品|赌博|色情|笑话|唱歌|电影推荐|电视剧|游戏攻略|外卖|订票|旅游攻略|星座|算命|占卜/;
+const IN_SCOPE_RE = /学习|学了什么|学了啥|最近学|日志|笔记|计划|任务|打卡|金币|背包|徽章|成就|出生|生日|诞生|几号|日期|星期|周几|几点|时间|今天学|复习|自测|考考|出题|总结|概念|原理|区别|为什么|怎么理解|解释|讲讲|Python|FastAPI|RAG|Agent|C\+\+|算法|数据库|SQL|前端|后端|接口|项目|网站|Hello,? Penguin|Pengu|zoyare|简历|实习|面试|鼓励|加油|坚持不下去|好累|想放弃|专注|番茄|喂|吃面|吃鱼|摸摸|滑冰|转圈|睡觉|叫醒|提醒|状态|饿|心情|精力|饱腹|等级|经验/i;
+export function isInScopeQuestion(text: string): boolean {
+  const t = text.trim();
+  if (!t) return false;
+  if (OUT_OF_SCOPE_RE.test(t)) return false;
+  if (classifyChat(t).type !== "free") return true;
+  return IN_SCOPE_RE.test(t);
 }
 
 /**

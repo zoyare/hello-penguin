@@ -7,7 +7,7 @@ import {
   appendChatMessages, applyAddLog, applyCheckin, applyDeleteLog, applyFeed,
   applyFocusComplete, applyMarkReminded, applyPlay, applyRenamePet,
   applyQuizReward, applySetReminder, applySleepToggle, applyUpdateLog, classifyChat,
-  evaluateBadges, badgeMetrics, isLocalFastQuestion,
+  evaluateBadges, badgeMetrics, isLocalFastQuestion, isInScopeQuestion, refusalReply,
   defaultStore, inventoryText, localReply, normalizeStore, refreshStore,
   stateFromStore, toView,
   type ActionResult, type ChatRow, type FoodKey, type LogRow, type PlayKey,
@@ -305,9 +305,10 @@ async function chatCommand(textRaw: string, deepseek?: DeepseekFn): Promise<Chat
     const history = snapshot.chat.slice(-4);
     // 本地快速路径：出生/日期/日志检索/金币状态/徽章等事实问题
     // 直接用共用数据回答，不调 DeepSeek，常见问题 1 秒内返回。
-    const fastLocal = isLocalFastQuestion(text);
-    const ai = !fastLocal && deepseek ? await deepseek(text, snapshot, history) : null;
-    const reply = ai ?? `${localReply(text, {
+    const inScope = isInScopeQuestion(text);
+    const fastLocal = !inScope || isLocalFastQuestion(text);
+    const ai = inScope && !fastLocal && deepseek ? await deepseek(text, snapshot, history) : null;
+    const reply = !inScope ? refusalReply(text) : ai ?? `${localReply(text, {
       coins: snapshot.pet.coins, hunger: snapshot.pet.hunger, mood: snapshot.pet.mood,
       energy: snapshot.pet.energy, level: snapshot.pet.level, angry: !!snapshot.pet.angry,
       inventoryText: inventoryText(snapshot.pet),

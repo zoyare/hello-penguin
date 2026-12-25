@@ -615,4 +615,18 @@ await test("复习自测奖励：访客不能领、主人每日上限3次、atte
   assert.equal((await wrong.json()).result.rewardCoins, 0, "答错不发");
 });
 
+await test("回答范围：范围外本地拒绝不调 DeepSeek 省额度", async () => {
+  const callsBefore = deepseekCalls;
+  for (const q of ["今天天气怎么样？", "讲个笑话吧"]) {
+    const res = await actionRoute.POST(req("/api/pet/action", {
+      method: "POST", headers: { cookie: ownerCookie },
+      body: { action: "chatCommand", args: { text: q } },
+    }));
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.match(data.result.reply, /Pengu|小企鹅|学习笔记|学习日志|冰屋|冰块|扑棱/);
+  }
+  assert.equal(deepseekCalls, callsBefore, "范围外不得调用 DeepSeek");
+});
+
 console.log(`\n全部 ${passed} 项测试通过`);

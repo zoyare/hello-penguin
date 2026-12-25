@@ -2,7 +2,7 @@
 // 读状态公开；写操作需主人 Cookie（PIN 解锁后 90 天记住设备）。
 // 浏览器不再直写 Supabase，也拿不到任何服务端密钥。
 import {
-  FOODS, PLAYS, classifyChat, judgeQuiz, localReply, makeQuiz, optimisticCheckin, optimisticFeed, thinkingText,
+  FOODS, PLAYS, classifyChat, isInScopeQuestion, judgeQuiz, localReply, makeQuiz, optimisticCheckin, optimisticFeed, refusalReply, thinkingText,
   optimisticFocusComplete, optimisticPlay, optimisticRenamePet,
   optimisticSetReminder, optimisticSleepToggle,
   type ActionResult, type ChatRow, type FoodKey, type PlayKey, type State,
@@ -103,7 +103,9 @@ export const api = {
     if (lastState && !lastState.isOwner) {
       const cmd = classifyChat(text);
       const pet = lastState.pet;
-      const reply = cmd.type === "free"
+      const reply = cmd.type === "free" && !isInScopeQuestion(text)
+        ? refusalReply(text)
+        : cmd.type === "free"
         ? `${localReply(text, {
             coins: pet.coins, hunger: pet.hunger, mood: pet.mood, energy: pet.energy,
             level: pet.level, angry: pet.angry, inventoryText: inventoryTextFromState(lastState),
