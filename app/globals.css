@@ -222,3 +222,8 @@
 .heart-burst { position: absolute; left: 50%; top: -6px; transform: translateX(-50%); animation: heart-float 1s ease-out forwards; pointer-events: none; }
 @keyframes heart-float { 0% { opacity: 1; transform: translate(-50%, 0) scale(1); } 100% { opacity: 0; transform: translate(-50%, -44px) scale(1.5); } }
 @media (prefers-reduced-motion: reduce) { .heart-burst { animation: none; opacity: 0; } }
+
+.festival-decor { position: absolute; inset: 0; pointer-events: none; }
+.festival-decor span { position: absolute; top: -4px; font-size: 18px; opacity: .75; animation: festival-fall 5s ease-in-out infinite alternate; }
+@keyframes festival-fall { from { transform: translateY(-6px) rotate(-8deg); } to { transform: translateY(34px) rotate(10deg); } }
+@media (prefers-reduced-motion: reduce) { .festival-decor span { animation: none; } }

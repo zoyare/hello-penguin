@@ -13,6 +13,7 @@ import { weekStats } from "../lib/poster";
 import { overallProgress, skillRadar, weeklyProgress } from "../lib/progress";
 import { matchdayReminder } from "../lib/henan";
 import { countdownViews } from "../lib/countdowns";
+import { festivalForDate } from "../lib/festivals";
 
 type Page = "home" | "projects" | "log" | "about";
 
@@ -382,6 +383,23 @@ function CountdownCard({ state }: { state: State }) {
   );
 }
 
+function FestivalBanner({ today }: { today: string }) {
+  const festival = festivalForDate(today);
+  if (!festival) return null;
+  return (
+    <div role="status" aria-label={`节日彩蛋：${festival.name}`}
+      className="relative mt-4 overflow-hidden rounded-[22px] border-[1.5px] border-[var(--border)] bg-[var(--amber-soft)] px-4 py-3 text-center">
+      <span aria-hidden className="festival-decor">
+        {festival.decor.concat(festival.decor).map((d, i) => (
+          <span key={i} style={{ left: `${6 + i * 13}%`, animationDelay: `${i * 0.45}s` }}>{d}</span>
+        ))}
+      </span>
+      <p className="relative font-display text-lg">{festival.emoji} {festival.name}彩蛋</p>
+      <p className="relative mt-0.5 text-sm font-extrabold text-[var(--dim)]">{festival.line}</p>
+    </div>
+  );
+}
+
 /* ================= Home ================= */
 function Home({ state, go }: { state: State; go: (p: Page) => void }) {
   const pet = state.pet;
@@ -400,6 +418,7 @@ function Home({ state, go }: { state: State; go: (p: Page) => void }) {
 
   return (
     <div>
+      <FestivalBanner today={pet.today} />
       <section className="grid items-center gap-6 pb-4 pt-8 sm:grid-cols-[1.15fr_.85fr]">
         <div>
           <span className="chip" style={{ background: "var(--red-soft)", color: "var(--red)" }}>

@@ -140,3 +140,19 @@ test("6 倒计时：内置节点/天数/生日循环/自定义增删与校验", 
   assert.match(app, /重要日期倒计时/); assert.match(app, /state\.isOwner && \(/);
 });
 console.log(`features4 cumulative: ${passed} passed`);
+
+import { festivalForDate } from "../app/lib/festivals.ts";
+test("7 节日彩蛋：固定/农历节日、Pengu 生日优先、平日无彩蛋", () => {
+  assert.equal(festivalForDate("2027-01-01").name, "元旦");
+  assert.equal(festivalForDate("2027-02-06").name, "春节");
+  assert.equal(festivalForDate("2027-02-20").name, "元宵节");
+  assert.equal(festivalForDate("2027-06-09").name, "端午节");
+  assert.equal(festivalForDate("2027-09-15").name, "中秋节");
+  assert.match(festivalForDate("2026-12-25").name, /Pengu 生日/);
+  assert.equal(festivalForDate("2026-12-26"), null);
+  assert.equal(festivalForDate("bad"), null);
+  const app = readFileSync(new URL("../app/components/App.tsx", import.meta.url), "utf8");
+  const pet = readFileSync(new URL("../app/components/Pet.tsx", import.meta.url), "utf8");
+  assert.match(app, /FestivalBanner/); assert.match(pet, /festival-bubble-/);
+});
+console.log(`features4 cumulative: ${passed} passed`);

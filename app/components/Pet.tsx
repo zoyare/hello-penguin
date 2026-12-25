@@ -12,6 +12,7 @@ import { FOODS_UI, PLAYS_UI } from "./content";
 import { BadgeWall } from "./Badges";
 import { penguinMain, penguinSmall } from "./penguin-assets";
 import { matchdayReminder } from "../lib/henan";
+import { festivalForDate } from "../lib/festivals";
 
 
 const ROAM_LINES = [
@@ -154,6 +155,20 @@ export function Pet({ state }: { state: State }) {
     window.clearTimeout(bubbleTimer.current);
     bubbleTimer.current = window.setTimeout(() => setBubble(""), ms);
   }, []);
+
+  // 节日彩蛋：节日当天 Pengu 冒泡祝福一次
+  useEffect(() => {
+    try {
+      const festival = festivalForDate(pet.today);
+      if (!festival) return;
+      const key = `festival-bubble-${pet.today}`;
+      if (localStorage.getItem(key)) return;
+      localStorage.setItem(key, "1");
+      const t = window.setTimeout(() => say(festival.line, 6000), 1200);
+      return () => window.clearTimeout(t);
+    } catch { /* ignore */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pet.today]);
 
   // 河南队比赛日：Pengu 每天最多冒泡提醒一次（无赛程不编造）
   useEffect(() => {
