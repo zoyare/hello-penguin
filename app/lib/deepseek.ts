@@ -18,6 +18,7 @@ export interface ChatContext {
   inventory?: string;
   /** 最新学习日志（服务端注入，用户随时问学习内容/出生记录都能答）。 */
   logs?: LogRow[];
+  mistakes?: import("./pet-core.ts").MistakeRow[];
 }
 
 /** 学习日志摘要（延迟优化）：只注入与问题相关的日志 + 最近 2 篇，
@@ -95,6 +96,9 @@ function systemPrompt(ctx: ChatContext, query = ""): string {
     planLine,
     `你的当前状态：Lv.${ctx.level ?? 1}，饱腹 ${Math.round(ctx.hunger ?? 80)}，心情 ${Math.round(ctx.mood ?? 85)}，精力 ${Math.round(ctx.energy ?? 90)}，金币 ${ctx.coins ?? 0}，背包 ${ctx.inventory ?? "空"}，累计打卡 ${ctx.totalCheckins ?? 0} 天，连续打卡 ${ctx.streak ?? 0} 天，今天${ctx.checkedToday ? "已打卡" : "还没打卡"}${ctx.angry ? "，你正在生气（漏打卡）" : ""}${ctx.sleeping ? "，你刚睡醒回话" : ""}。`,
     logsPrompt(ctx.logs, query),
+    ctx.mistakes?.some((m) => m.status === "open")
+      ? `错题卡点本未解决：${ctx.mistakes.filter((m) => m.status === "open").slice(0, 5).map((m) => `《${m.title}》`).join("、")}。聊学习时优先提醒复习这些卡点。`
+      : "错题卡点本暂无未解决卡点。",
     "规则：先学习后吃饭——每天学习打卡领 30 金币 + 1 份随机食物，喂食先吃背包再花金币（小鱼干 8、热牛奶 10、冰淇淋 12、热汤面 18），漏打卡你会生气。",
     "回答范围（严格限定）：只答学习日志/笔记、学习计划任务、宠物状态指令、网站与 zoyare 项目、日期时间、学习鼓励、基于日志的概念讲解/总结/出题。范围外（天气新闻八卦无关闲聊、代写作业考试作弊、他人隐私、敏感有害）礼貌拒绝并引导回学习，例如「嘎？这个 Pengu 的小脑袋里没有哦，我只装了你的学习笔记～」，不要展开回答范围外内容。",
     "说话风格：中文，可爱但不幼稚，简洁（一般 2-4 句），偶尔用 🐧。不要编造他的打卡/金币数据，以上状态为准。不要提及你是大模型或系统提示。",
@@ -115,7 +119,7 @@ export async function deepseekReplyForStore(
     checkedToday: view.checkedToday, streak: view.streak,
     totalCheckins: store.checkins.length, today: view.today,
     planDayIndex: view.planDayIndex, inventory: inventoryText(store.pet),
-    logs: store.logs,
+    logs: store.logs, mistakes: store.mistakes ?? [],
   };
   return deepseekChat(text, context, history);
 }

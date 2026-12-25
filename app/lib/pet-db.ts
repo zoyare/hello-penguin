@@ -7,6 +7,8 @@ import {
   appendChatMessages, applyAddLog, applyCheckin, applyDeleteLog, applyFeed,
   applyFocusComplete, applyMarkReminded, applyPlay, applyRenamePet,
   applyQuizReward, applySetReminder, applySleepToggle, applyUpdateLog, classifyChat,
+  applyAddMistake, applyUpdateMistake, applyDeleteMistake, applyReviewMistake,
+  applySubmitMessage, applyApproveMessage, applyDeleteMessage,
   evaluateBadges, badgeMetrics, isLocalFastQuestion, isInScopeQuestion, refusalReply,
   defaultStore, inventoryText, localReply, normalizeStore, refreshStore,
   stateFromStore, toView,
@@ -17,6 +19,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { configStatus, serviceRoleKey, supabaseUrl } from "./pet-auth.ts";
 import { getGithubActivity, githubSummaryText } from "./github.ts";
+import { getHenanData, henanSummaryText } from "./henan.ts";
 
 export class PetApiError extends Error {
   status: number;
@@ -312,12 +315,14 @@ async function chatCommand(textRaw: string, deepseek?: DeepseekFn): Promise<Chat
     const githubText = inScope && /github|仓库|提交|项目动态|最近.*项目/i.test(text)
       ? githubSummaryText(await getGithubActivity())
       : "";
+    const henanText = inScope && /河南队|赛程|比分|下一场/.test(text)
+      ? henanSummaryText(await getHenanData()) : "";
     const ai = inScope && !fastLocal && deepseek ? await deepseek(text, snapshot, history) : null;
     const reply = !inScope ? refusalReply(text) : ai ?? `${localReply(text, {
       coins: snapshot.pet.coins, hunger: snapshot.pet.hunger, mood: snapshot.pet.mood,
       energy: snapshot.pet.energy, level: snapshot.pet.level, angry: !!snapshot.pet.angry,
       inventoryText: inventoryText(snapshot.pet),
-    }, snapshot.checkins, snapshot.logs, evaluateBadges(badgeMetrics(snapshot), snapshot.badges ?? {}), githubText)}${ai || fastLocal ? "" : "\n（DeepSeek 未配置或暂时不可用，这是本地问答回复）"}`;
+    }, snapshot.checkins, snapshot.logs, evaluateBadges(badgeMetrics(snapshot), snapshot.badges ?? {}), githubText, snapshot.mistakes ?? [], henanText)}${ai || fastLocal ? "" : "\n（DeepSeek 未配置或暂时不可用，这是本地问答回复）"}`;
     return transact((store) => {
       const [userMsg, petMsg] = appendChatMessages(store, [
         { role: "me", text }, { role: "pet", text: reply },
@@ -818,6 +823,46 @@ export async function executePetAction(
         return { result: r, logMirror: { type: "delete" as const, id } };
       });
     }
+    case "addMistake": {
+      const title = strArg(args, "title", 200);
+      if (!title.trim()) throw badRequest("卡点标题不能为空。");
+      return transact((store) => ({ result: applyAddMistake(store, {
+        title, detail: strArg(args, "detail", 4000), solution: strArg(args, "solution", 4000),
+        tags: strArg(args, "tags", 200), status: args.status === "resolved" ? "resolved" : "open",
+      }) }));
+    }
+    case "updateMistake": {
+      const id = Number(args.id);
+      if (!Number.isInteger(id)) throw badRequest("卡点 id 不正确。");
+      return transact((store) => ({ result: applyUpdateMistake(store, {
+        id, title: strArg(args, "title", 200), detail: strArg(args, "detail", 4000),
+        solution: strArg(args, "solution", 4000), tags: strArg(args, "tags", 200),
+        status: args.status === "resolved" ? "resolved" : "open",
+        createdDate: strArg(args, "createdDate", 20),
+        reviewCount: Math.max(0, Math.floor(Number(args.reviewCount) || 0)),
+        lastReviewedDate: strArg(args, "lastReviewedDate", 20),
+      }) }));
+    }
+    case "deleteMistake": {
+      const id = Number(args.id);
+      if (!Number.isInteger(id)) throw badRequest("卡点 id 不正确。");
+      return transact((store) => ({ result: applyDeleteMistake(store, id) }));
+    }
+    case "reviewMistake": {
+      const id = Number(args.id);
+      if (!Number.isInteger(id)) throw badRequest("卡点 id 不正确。");
+      return transact((store) => ({ result: applyReviewMistake(store, id, args.resolved === true) }));
+    }
+    case "approveMessage": {
+      const id = Number(args.id);
+      if (!Number.isInteger(id)) throw badRequest("留言 id 不正确。");
+      return transact((store) => ({ result: applyApproveMessage(store, id) }));
+    }
+    case "deleteMessage": {
+      const id = Number(args.id);
+      if (!Number.isInteger(id)) throw badRequest("留言 id 不正确。");
+      return transact((store) => ({ result: applyDeleteMessage(store, id) }));
+    }
     case "chatCommand":
       return chatCommand(strArg(args, "text", 1000), opts.deepseek);
     case "appendChat": {
@@ -848,4 +893,9 @@ export async function executePetAction(
     default:
       throw badRequest("未知操作。");
   }
+}
+
+/** 访客提交留言（公开入口，pet-http 做限流与内容校验后调用）。 */
+export async function submitVisitorMessage(name: string, text: string): Promise<{ id: number }> {
+  return transact((store) => ({ result: { id: applySubmitMessage(store, name, text).id } }));
 }

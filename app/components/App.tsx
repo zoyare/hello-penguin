@@ -858,6 +858,8 @@ function StudyLog({ state }: { state: State }) {
         </div>
       </div>
 
+      <Mistakes state={state} />
+
       <SectionTitle title="企鹅书架" sub="正在用的学习资源——教程当字典，不从头刷到尾" />
       <div className="grid gap-3 sm:grid-cols-2">
         {RESOURCES.map((r) => (
@@ -869,6 +871,93 @@ function StudyLog({ state }: { state: State }) {
         ))}
       </div>
     </div>
+  );
+}
+
+/* ================= 错题卡点本（功能 4/6） ================= */
+function Mistakes({ state }: { state: State }) {
+  const queryClient = useQueryClient();
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["state"] });
+  const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState<State["mistakes"][number] | null>(null);
+  const [title, setTitle] = useState("");
+  const [detail, setDetail] = useState("");
+  const [solution, setSolution] = useState("");
+  const [tags, setTags] = useState("");
+  const [notice, setNotice] = useState("");
+  const open = state.mistakes.filter((m) => m.status === "open");
+  const inputCls = "w-full rounded-xl border-[1.5px] border-[var(--border)] bg-[var(--surface2)] px-3 py-2 outline-none focus:border-[var(--red)]";
+  const saveMut = useMutation({
+    mutationFn: async () => editing
+      ? api.updateMistake({ ...editing, title: title.trim(), detail, solution, tags })
+      : api.addMistake({ title: title.trim(), detail, solution, tags }),
+    onSuccess: () => { setShowForm(false); setEditing(null); setTitle(""); setDetail(""); setSolution(""); setTags(""); setNotice("卡点已记下，Pengu 会提醒你复习 🐧"); invalidate(); },
+    onError: () => setNotice("保存失败了，内容还在表单里，再试一次。"),
+  });
+  const reviewMut = useMutation({
+    mutationFn: (v: { id: number; resolved: boolean }) => api.reviewMistake(v),
+    onSuccess: (_d, v) => { setNotice(v.resolved ? "太棒了，这个卡点解决啦 🏅" : "复习已记录，Pengu 给你点赞 🐧"); invalidate(); },
+    onError: () => setNotice("操作失败，再试一次。"),
+  });
+  const deleteMut = useMutation({
+    mutationFn: (id: number) => api.deleteMistake({ id }),
+    onSuccess: () => { setNotice("卡点已删除。"); invalidate(); },
+    onError: () => setNotice("删除失败，再试一次。"),
+  });
+  const startEdit = (m: State["mistakes"][number]) => {
+    setEditing(m); setTitle(m.title); setDetail(m.detail); setSolution(m.solution); setTags(m.tags); setShowForm(true);
+  };
+  return (
+    <>
+      <SectionTitle title="错题卡点本" sub={open.length ? `还有 ${open.length} 个卡点没解决，Pengu 优先提醒你复习这些` : "卡住的地方记在这里，一个个消灭"} />
+      {notice && <p role="status" className="mb-2 font-bold text-[var(--red)]">{notice}</p>}
+      {state.isOwner && !showForm && (
+        <button type="button" onClick={() => { setEditing(null); setShowForm(true); }} className="btn-red mb-3 active:scale-95">+ 记一个卡点</button>
+      )}
+      {state.isOwner && showForm && (
+        <form className="card mb-3 space-y-3 p-4" onSubmit={(e) => { e.preventDefault(); if (title.trim()) saveMut.mutate(); }}>
+          <h3 className="font-display text-xl">{editing ? "编辑卡点" : "记一个卡点 / 错题"}</h3>
+          <input aria-label="卡点标题" value={title} placeholder="卡在哪里？如：二分查找边界写错" onChange={(e) => setTitle(e.target.value)} className={inputCls} />
+          <textarea aria-label="卡点详情" value={detail} rows={3} placeholder="错题/报错长什么样，怎么定位的" onChange={(e) => setDetail(e.target.value)} className={inputCls} />
+          <textarea aria-label="解决办法" value={solution} rows={3} placeholder="解决办法 / 下次怎么避免" onChange={(e) => setSolution(e.target.value)} className={inputCls} />
+          <input aria-label="卡点标签" value={tags} placeholder="标签（逗号分隔）如：C++, 算法" onChange={(e) => setTags(e.target.value)} className={inputCls} />
+          <div className="flex gap-2">
+            <button type="submit" disabled={saveMut.isPending} className="btn-red disabled:opacity-50">{saveMut.isPending ? "保存中…" : "保存卡点"}</button>
+            <button type="button" onClick={() => { setShowForm(false); setEditing(null); }} className="btn-ghost">取消</button>
+          </div>
+        </form>
+      )}
+      {state.mistakes.length === 0 ? (
+        <div className="card p-4 font-bold text-[var(--dim)]">还没有卡点记录。学的时候卡住了就记一条，Pengu 会盯着你复习 🐧</div>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {state.mistakes.map((m) => (
+            <article key={m.id} className="card p-4" style={m.status === "resolved" ? { opacity: 0.75 } : undefined}>
+              <div className="flex items-center gap-2">
+                <span className="chip" style={m.status === "open" ? { background: "var(--amber-soft)" } : { background: "var(--green-soft)" }}>
+                  {m.status === "open" ? "待解决" : "已解决 ✓"}
+                </span>
+                <span className="text-[12px] font-extrabold text-[var(--dim)]">{m.createdDate} · 复习 {m.reviewCount} 次</span>
+              </div>
+              <h3 className="mt-1.5 font-display text-[19px] leading-snug">{m.title}</h3>
+              {m.detail && <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-[var(--dim)]">{m.detail}</p>}
+              {m.solution && <p className="mt-2 rounded-xl bg-[var(--green-soft)] px-3 py-2 text-sm font-bold"><b>解决办法：</b>{m.solution}</p>}
+              {m.tags && <div className="mt-2 flex flex-wrap gap-1.5">{m.tags.split(/[,，]/).map((t) => t.trim()).filter(Boolean).map((t) => <span key={t} className="chip">{t}</span>)}</div>}
+              {state.isOwner && (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  <button type="button" onClick={() => reviewMut.mutate({ id: m.id, resolved: false })} className="rounded-full bg-[var(--ice-soft)] px-3 py-1 text-[12px] font-extrabold">复习了一次</button>
+                  {m.status === "open" && (
+                    <button type="button" onClick={() => reviewMut.mutate({ id: m.id, resolved: true })} className="rounded-full bg-[var(--green-soft)] px-3 py-1 text-[12px] font-extrabold">标记解决 ✓</button>
+                  )}
+                  <button type="button" onClick={() => startEdit(m)} className="rounded-full bg-[var(--surface2)] px-3 py-1 text-[12px] font-extrabold text-[var(--dim)]">编辑</button>
+                  <button type="button" onClick={() => deleteMut.mutate(m.id)} className="rounded-full bg-[var(--surface2)] px-3 py-1 text-[12px] font-extrabold text-[var(--dim)]">删除</button>
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -1006,6 +1095,126 @@ function LogForm({ initial, today, onDone }: {
   );
 }
 
+/* ================= 河南队赛程（功能 5/6） ================= */
+interface HenanMatch { home: string; away: string; homeScore: number | null; awayScore: number | null; date: string; timeLocal: string; league: string; venue: string }
+function HenanMatches() {
+  const q = useQuery({
+    queryKey: ["henan"],
+    queryFn: async () => {
+      const res = await fetch("/api/henan");
+      const data = await res.json();
+      if (!res.ok || !data?.ok) throw new Error("henan fetch failed");
+      return data.data as { next: HenanMatch[]; last: HenanMatch[]; fetchedAt: string; stale: boolean };
+    },
+    staleTime: 6 * 60 * 60 * 1000,
+    retry: 1,
+  });
+  const d = q.data;
+  return (
+    <div className="px-5 py-3">
+      {q.isLoading && <p className="text-sm font-bold text-[var(--dim)]">Pengu 正在查赛程…⚽</p>}
+      {q.isError && <p className="text-sm font-bold text-[var(--dim)]">赛程暂时拉不到，不编造比分。比赛日见！</p>}
+      {d && d.last.length > 0 && (
+        <ul className="space-y-1.5">
+          {d.last.slice(0, 3).map((m, i) => (
+            <li key={`last-${i}`} className="flex flex-wrap items-baseline gap-x-2 text-sm">
+              <span className="chip shrink-0">{m.date}</span>
+              <span className="font-bold">{m.home} <b className="text-[var(--red)]">{m.homeScore ?? "-"} : {m.awayScore ?? "-"}</b> {m.away}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {d && (d.next.length > 0 ? (
+        <ul className="mt-2 space-y-1.5">
+          {d.next.slice(0, 3).map((m, i) => (
+            <li key={`next-${i}`} className="flex flex-wrap items-baseline gap-x-2 text-sm">
+              <span className="chip shrink-0" style={{ background: "var(--red-soft)" }}>下一场</span>
+              <span className="font-bold">{m.date} {m.timeLocal} {m.home} vs {m.away}</span>
+            </li>
+          ))}
+        </ul>
+      ) : d.last.length > 0 && <p className="mt-2 text-sm font-bold text-[var(--dim)]">暂时没有公布的下一场（休赛期）</p>)}
+      {d?.fetchedAt && (
+        <p className="mt-2 text-[12px] font-bold text-[var(--dim)]">
+          数据更新于 {new Date(d.fetchedAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+          {d.stale ? "（上次同步）" : ""} · 来源 TheSportsDB
+        </p>
+      )}
+    </div>
+  );
+}
+
+/* ================= 访客留言板（功能 6/6） ================= */
+function MessageBoard({ state }: { state: State }) {
+  const queryClient = useQueryClient();
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["state"] });
+  const [name, setName] = useState("");
+  const [text, setText] = useState("");
+  const [website, setWebsite] = useState("");
+  const [notice, setNotice] = useState("");
+  const inputCls = "w-full rounded-xl border-[1.5px] border-[var(--border)] bg-[var(--surface2)] px-3 py-2 outline-none focus:border-[var(--red)]";
+  const submitMut = useMutation({
+    mutationFn: () => api.submitMessage({ name: name.trim(), text: text.trim(), website }),
+    onSuccess: (d) => { setNotice(d.message); setText(""); invalidate(); },
+    onError: (e: any) => setNotice(e?.message ?? "留言失败，再试一次。"),
+  });
+  const approveMut = useMutation({ mutationFn: (id: number) => api.approveMessage({ id }), onSuccess: invalidate });
+  const deleteMut = useMutation({ mutationFn: (id: number) => api.deleteMessage({ id }), onSuccess: invalidate });
+  const pending = state.messages.filter((m) => m.status === "pending");
+  return (
+    <>
+      <SectionTitle title="留言板" sub="路过的小伙伴给 Pengu 和 zoyare 留句话，审核后显示" />
+      <div className="card p-5">
+        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (text.trim()) submitMut.mutate(); }}>
+          <div className="grid gap-3 sm:grid-cols-[200px_1fr]">
+            <input aria-label="你的昵称" value={name} maxLength={20} placeholder="昵称（可空）" onChange={(e) => setName(e.target.value)} className={inputCls} />
+            <input aria-label="留言内容" value={text} maxLength={300} placeholder="给 Pengu 留句话吧（300 字内）" onChange={(e) => setText(e.target.value)} className={inputCls} />
+          </div>
+          <input aria-hidden="true" tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} className="hidden" />
+          <button type="submit" disabled={submitMut.isPending || !text.trim()} className="btn-red disabled:opacity-50">
+            {submitMut.isPending ? "发送中…" : "留言给 Pengu 🐧"}
+          </button>
+          {notice && <p role="status" className="font-bold text-[var(--red)]">{notice}</p>}
+        </form>
+        {state.isOwner && pending.length > 0 && (
+          <div className="mt-4 rounded-2xl bg-[var(--amber-soft)] p-3">
+            <b>待审核 {pending.length} 条</b>
+            <ul className="mt-2 space-y-2">
+              {pending.map((m) => (
+                <li key={m.id} className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="font-extrabold">{m.name}</span>
+                  <span className="font-bold text-[var(--dim)]">{m.text}</span>
+                  <span className="ml-auto flex gap-1">
+                    <button type="button" onClick={() => approveMut.mutate(m.id)} className="rounded-full bg-[var(--green-soft)] px-3 py-1 text-[12px] font-extrabold">通过 ✓</button>
+                    <button type="button" onClick={() => deleteMut.mutate(m.id)} className="rounded-full bg-[var(--surface2)] px-3 py-1 text-[12px] font-extrabold text-[var(--dim)]">删除</button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <ul className="mt-4 space-y-2.5">
+          {state.messages.filter((m) => m.status === "approved").map((m) => (
+            <li key={m.id} className="rounded-2xl bg-[var(--surface2)] p-3.5">
+              <div className="flex items-baseline gap-2">
+                <b>{m.name}</b>
+                <span className="text-[12px] font-bold text-[var(--dim)]">{m.createdAt.slice(0, 10)}</span>
+                {state.isOwner && (
+                  <button type="button" onClick={() => deleteMut.mutate(m.id)} className="ml-auto rounded-full bg-[var(--surface)] px-2.5 py-0.5 text-[12px] font-extrabold text-[var(--dim)]">删除</button>
+                )}
+              </div>
+              <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-[var(--dim)]">{m.text}</p>
+            </li>
+          ))}
+          {state.messages.filter((m) => m.status === "approved").length === 0 && (
+            <li className="font-bold text-[var(--dim)]">还没有留言，来做第一个给 Pengu 留言的小伙伴吧 🐧</li>
+          )}
+        </ul>
+      </div>
+    </>
+  );
+}
+
 /* ================= About ================= */
 function About({ state }: { state: State }) {
   const [openQa, setOpenQa] = useState(0);
@@ -1055,6 +1264,7 @@ function About({ state }: { state: State }) {
               <h3 className="font-display text-[24px]">河南队球迷</h3>
               <p className="text-sm font-bold opacity-90">代码之外看足球。看台上的红色，是比赛日最亮的颜色。</p>
             </div>
+            <HenanMatches />
             <div className="flex items-center justify-between px-5 py-3 font-extrabold">
               <span>⚽ 河南队，加油！</span>
               <span className="text-sm text-[var(--dim)]">先写完算法题再看球</span>
@@ -1074,6 +1284,8 @@ function About({ state }: { state: State }) {
       <div className="card p-5">
         <BadgeWall badges={state.badges ?? []} />
       </div>
+
+      <MessageBoard state={state} />
 
       <SectionTitle title="技能树" sub="三档分开，不夸大——点会随学习进度往右移" />
       <div className="grid gap-3 sm:grid-cols-3">

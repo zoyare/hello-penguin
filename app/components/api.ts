@@ -15,7 +15,7 @@ export {
 };
 export type { QuizQuestion, QuizRewardResult } from "../lib/pet-core";
 export type { ActionResult, ChatRow, FoodKey, PlayKey, State };
-export type { PetView, BadgeView } from "../lib/pet-core";
+export type { PetView, BadgeView, MistakeRow, MessageRow } from "../lib/pet-core";
 
 export class PetApiClientError extends Error {
   status: number;
@@ -92,6 +92,18 @@ export const api = {
   updateLog: (args: { id: number; date: string; title: string; body: string; tags: string; checkText: string }) =>
     action<{ ok: boolean }>("updateLog", args),
   deleteLog: (args: { id: number }) => action<{ ok: boolean }>("deleteLog", args),
+  addMistake: (args: { title: string; detail: string; solution: string; tags: string }) =>
+    action<{ id: number }>("addMistake", args),
+  updateMistake: (args: import("../lib/pet-core").MistakeRow) =>
+    action<{ ok: boolean }>("updateMistake", args as unknown as Record<string, unknown>),
+  deleteMistake: (args: { id: number }) => action<{ ok: boolean }>("deleteMistake", args),
+  reviewMistake: (args: { id: number; resolved: boolean }) =>
+    action<{ ok: boolean }>("reviewMistake", args),
+  async submitMessage(args: { name: string; text: string; website?: string }): Promise<{ ok: boolean; message: string }> {
+    return requestJson("/api/messages", { method: "POST", body: JSON.stringify(args) });
+  },
+  approveMessage: (args: { id: number }) => action<{ ok: boolean }>("approveMessage", args),
+  deleteMessage: (args: { id: number }) => action<{ ok: boolean }>("deleteMessage", args),
   async chat(args: { text: string }): Promise<{
     reply: string; say: string; pet: State["pet"];
     directive: { type: "focus" | "openFood" | "none"; minutes: number };
@@ -103,6 +115,17 @@ export const api = {
     if (lastState && !lastState.isOwner) {
       const cmd = classifyChat(text);
       const pet = lastState.pet;
+      let henanText = "";
+      if (/河南队|赛程|比分|下一场/.test(text)) {
+        try {
+          const d = await requestJson("/api/henan");
+          const last = (d.data?.last ?? []).slice(0, 3)
+            .map((m: any) => `· ${m.date} ${m.home} ${m.homeScore ?? "-"}:${m.awayScore ?? "-"} ${m.away}`).join("\n");
+          const next = (d.data?.next ?? []).slice(0, 2)
+            .map((m: any) => `· 下一场 ${m.date} ${m.timeLocal} ${m.home} vs ${m.away}`).join("\n");
+          henanText = last || next ? `河南队动态 ⚽\n${[last, next].filter(Boolean).join("\n")}` : "";
+        } catch { henanText = ""; }
+      }
       // GitHub 动态：访客读公开接口的缓存数据本地回答。
       let githubText = "";
       if (/github|仓库|提交|项目动态|最近.*项目/i.test(text)) {
@@ -119,7 +142,7 @@ export const api = {
         ? `${localReply(text, {
             coins: pet.coins, hunger: pet.hunger, mood: pet.mood, energy: pet.energy,
             level: pet.level, angry: pet.angry, inventoryText: inventoryTextFromState(lastState),
-          }, lastState.checkins, lastState.logs, lastState.badges ?? [], githubText)}\n（访客模式是本地问答；主人解锁后可以 AI 聊天和执行打卡喂食）`
+          }, lastState.checkins, lastState.logs, lastState.badges ?? [], githubText, lastState.mistakes ?? [], henanText)}\n（访客模式是本地问答；主人解锁后可以 AI 聊天和执行打卡喂食）`
         : "这是 zoyare 的小企鹅，访客只能看它散步。主人点面板里的小锁解锁后，才能打卡、喂食和陪玩哦。";
       const now = Date.now();
       return {

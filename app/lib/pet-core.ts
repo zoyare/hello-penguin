@@ -2,6 +2,8 @@
 // 这里只做纯 Store 变换，不读 env、不访问网络/浏览器存储，避免前后端规则漂移。
 
 import { evaluateBadges, syncBadgeUnlocks, type BadgeMetrics, type BadgeView } from "./badges.ts";
+import type { MessageRow } from "./messages.ts";
+export type { MessageRow } from "./messages.ts";
 export type { BadgeView } from "./badges.ts";
 export { evaluateBadges } from "./badges.ts";
 
@@ -68,6 +70,12 @@ export interface PetRow {
 }
 export interface LogRow { id: number; date: string; title: string; body: string; tags: string; checkText: string }
 export interface ChatRow { id: number; role: "me" | "pet"; text: string }
+/** 错题卡点本（功能 4/6）：卡点/错题/解决办法，Pengu 优先提醒复习未解决项。 */
+export interface MistakeRow {
+  id: number; title: string; detail: string; solution: string; tags: string;
+  status: "open" | "resolved"; createdDate: string;
+  reviewCount: number; lastReviewedDate: string;
+}
 export interface Store {
   pet: PetRow; checkins: string[]; logs: LogRow[]; chat: ChatRow[];
   nextLogId: number; nextChatId: number;
@@ -79,6 +87,8 @@ export interface Store {
   stats?: { focusCount: number; quizCorrect: number };
   /** 成就徽章解锁记录 id -> 解锁日期，防重复庆祝。 */
   badges?: Record<string, string>;
+  mistakes?: MistakeRow[]; nextMistakeId?: number;
+  messages?: MessageRow[]; nextMessageId?: number;
 }
 
 export interface PetView {
@@ -102,6 +112,10 @@ export interface State {
   /** 成就徽章墙（访客可看）。 */
   badges: BadgeView[];
   stats: { focusCount: number; quizCorrect: number };
+  /** 错题卡点本（访客只读，主人增删改）。 */
+  mistakes: MistakeRow[];
+  /** 留言板：访客只看已审核，主人看全部（含待审核）。 */
+  messages: MessageRow[];
 }
 export interface ActionResult { ok: boolean; message: string; say: string; pet: PetView; leveled: boolean; effect?: string[]; anim?: string; newBadges?: BadgeView[] }
 
@@ -114,7 +128,7 @@ export function defaultPet(): PetRow {
   };
 }
 export function defaultStore(): Store {
-  return { pet: defaultPet(), checkins: [], logs: [], chat: [], nextLogId: 1, nextChatId: 1 };
+  return { pet: defaultPet(), checkins: [], logs: [], chat: [], nextLogId: 1, nextChatId: 1, mistakes: [], nextMistakeId: 1, messages: [], nextMessageId: 1 };
 }
 
 /** 旧版简化站状态迁移：checkins 对象、bag 背包、coins/exp 一并保留，
@@ -251,6 +265,40 @@ export function normalizeStore(raw: unknown): Store {
       }
     }
     s.badges = badges;
+    const mistakes: MistakeRow[] = [];
+    if (Array.isArray(s.mistakes)) {
+      for (const m of s.mistakes.slice(0, 500)) {
+        if (!m || typeof m !== "object" || typeof m.title !== "string" || !m.title.trim()) continue;
+        mistakes.push({
+          id: Number.isInteger(m.id) ? m.id : mistakes.length + 1,
+          title: m.title.slice(0, 200),
+          detail: typeof m.detail === "string" ? m.detail.slice(0, 4000) : "",
+          solution: typeof m.solution === "string" ? m.solution.slice(0, 4000) : "",
+          tags: typeof m.tags === "string" ? m.tags.slice(0, 200) : "",
+          status: m.status === "resolved" ? "resolved" : "open",
+          createdDate: /^\d{4}-\d{2}-\d{2}$/.test(m.createdDate ?? "") ? m.createdDate : shanghaiNow().date,
+          reviewCount: Math.max(0, Math.floor(Number(m.reviewCount) || 0)),
+          lastReviewedDate: /^\d{4}-\d{2}-\d{2}$/.test(m.lastReviewedDate ?? "") ? m.lastReviewedDate : "",
+        });
+      }
+    }
+    s.mistakes = mistakes;
+    s.nextMistakeId = Math.max(mistakes.reduce((n, m) => Math.max(n, m.id), 0) + 1, Math.floor(Number(s.nextMistakeId) || 1));
+    const messages: MessageRow[] = [];
+    if (Array.isArray(s.messages)) {
+      for (const m of s.messages.slice(-500)) {
+        if (!m || typeof m !== "object" || typeof m.text !== "string" || !m.text.trim()) continue;
+        messages.push({
+          id: Number.isInteger(m.id) ? m.id : messages.length + 1,
+          name: typeof m.name === "string" ? m.name.slice(0, 20) : "路过的小伙伴",
+          text: m.text.slice(0, 300),
+          status: m.status === "approved" ? "approved" : "pending",
+          createdAt: typeof m.createdAt === "string" ? m.createdAt : "",
+        });
+      }
+    }
+    s.messages = messages;
+    s.nextMessageId = Math.max(messages.reduce((n, m) => Math.max(n, m.id), 0) + 1, Math.floor(Number(s.nextMessageId) || 1));
     return s;
   }
   if (raw && typeof raw === "object") return migrateOldStore(raw as Record<string, unknown>);
@@ -265,6 +313,11 @@ export function stateFromStore(s: Store, isOwner: boolean, config?: PetConfigSta
     pet: view, checkins: s.checkins, logs, chat: isOwner ? s.chat.slice(-50) : [], isOwner, config,
     badges: evaluateBadges(badgeMetrics(s), s.badges ?? {}),
     stats: { focusCount: s.stats?.focusCount ?? 0, quizCorrect: s.stats?.quizCorrect ?? 0 },
+    mistakes: [...(s.mistakes ?? [])].sort((a, b) =>
+      (a.status === b.status ? b.id - a.id : a.status === "open" ? -1 : 1)),
+    messages: [...(s.messages ?? [])]
+      .filter((m) => isOwner || m.status === "approved")
+      .sort((a, b) => b.id - a.id).slice(0, 100),
   };
 }
 
@@ -472,7 +525,7 @@ export interface LocalReplyPet {
   coins: number; hunger: number; mood: number; energy: number; level: number; angry: boolean;
   inventoryText: string;
 }
-export function localReply(t: string, pet: LocalReplyPet, dates: string[], logs: LogRow[] = [], badges: BadgeView[] = [], githubText = ""): string {
+export function localReply(t: string, pet: LocalReplyPet, dates: string[], logs: LogRow[] = [], badges: BadgeView[] = [], githubText = "", mistakes: MistakeRow[] = [], henanText = ""): string {
   const sortedLogs = [...logs].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
   // GitHub 项目动态：基于服务端缓存的公开数据回答（功能 3/6）。
   if (/github|仓库|提交|推送了什么|项目动态|最近.*项目|更新了什么/i.test(t)) {
@@ -486,6 +539,7 @@ export function localReply(t: string, pet: LocalReplyPet, dates: string[], logs:
       ? `你已经解锁 ${got.length}/${badges.length} 枚徽章啦 🏅 ${got.map((b) => `${b.emoji}「${b.name}」`).join("、")}。${next ? `下一枚最接近的是「${next.name}」（${next.progress}/${next.goal}，${next.desc}）。` : "全部集齐啦！"}徽章墙在关于我页和宠物面板里。`
       : "还没解锁徽章呢。完成第一次学习打卡，就能拿到第一枚「初次打卡」🐣";
   }
+  if (/错题|卡点|复习.*卡|卡住/.test(t)) return mistakesReviewText(mistakes);
   // 出生/生日：从学习日志里找诞生记录（如《小企鹅的诞生》2026-12-25 20:00）。
   if (/出生|生日|诞生|什么时候来到|哪天来到/.test(t)) {
     const birth = sortedLogs.find((l) => /诞生|出生/.test(`${l.title}${l.body}`));
@@ -529,7 +583,10 @@ export function localReply(t: string, pet: LocalReplyPet, dates: string[], logs:
     if (dayIndex < PLAN_DAYS) return `今天是计划第 ${dayIndex + 1} 天 / 84 天，第 ${Math.floor(dayIndex / 7) + 1} 周。按路线图推进，学完记得打卡领金币喂我。`;
     return "12 周计划已经走完啦，接下来是简历与投递冲刺，我陪你。";
   }
-  if (/河南|足球|笑话/.test(t)) return refusalReply(t);
+  if (/河南队|河南.*比赛|赛程|比分|下一场/.test(t)) {
+    return henanText || "河南队赛程在关于我页的生活小角落同步展示哦，比赛日先写完算法题再看球 ⚽";
+  }
+  if (/足球|笑话/.test(t)) return refusalReply(t);
   if (/你饿|饿不饿|想吃/.test(t))
     return pet.hunger < 40 ? `有点饿啦，饱腹只有 ${Math.round(pet.hunger)}。完成今天任务打卡领食物喂我吧。` : `还不饿，饱腹 ${Math.round(pet.hunger)}，肚子圆滚滚的。`;
   if (/状态|怎么样/.test(t))
@@ -672,6 +729,77 @@ export function applyDeleteLog(s: Store, id: number): { ok: boolean } {
   s.logs = s.logs.filter((l) => l.id !== id);
   return { ok: s.logs.length !== before };
 }
+/* ---------- 错题卡点本 ---------- */
+export function applyAddMistake(s: Store, args: Omit<MistakeRow, "id" | "status" | "createdDate" | "reviewCount" | "lastReviewedDate"> & { status?: "open" | "resolved" }): { id: number; mistake: MistakeRow } {
+  refreshStore(s);
+  const row: MistakeRow = {
+    id: s.nextMistakeId ?? 1, title: args.title.trim().slice(0, 200),
+    detail: args.detail.slice(0, 4000), solution: args.solution.slice(0, 4000),
+    tags: args.tags.slice(0, 200), status: args.status === "resolved" ? "resolved" : "open",
+    createdDate: shanghaiNow().date, reviewCount: 0, lastReviewedDate: "",
+  };
+  s.nextMistakeId = row.id + 1;
+  s.mistakes = [...(s.mistakes ?? []), row];
+  return { id: row.id, mistake: row };
+}
+export function applyUpdateMistake(s: Store, args: MistakeRow): { ok: boolean; mistake?: MistakeRow } {
+  refreshStore(s);
+  const i = (s.mistakes ?? []).findIndex((m) => m.id === args.id);
+  if (i < 0) return { ok: false };
+  s.mistakes![i] = { ...s.mistakes![i], ...args, title: args.title.trim().slice(0, 200) };
+  return { ok: true, mistake: s.mistakes![i] };
+}
+export function applyDeleteMistake(s: Store, id: number): { ok: boolean } {
+  refreshStore(s);
+  const before = (s.mistakes ?? []).length;
+  s.mistakes = (s.mistakes ?? []).filter((m) => m.id !== id);
+  return { ok: s.mistakes.length !== before };
+}
+export function applyReviewMistake(s: Store, id: number, resolved: boolean): { ok: boolean; mistake?: MistakeRow } {
+  refreshStore(s);
+  const m = (s.mistakes ?? []).find((x) => x.id === id);
+  if (!m) return { ok: false };
+  m.reviewCount += 1;
+  m.lastReviewedDate = shanghaiNow().date;
+  if (resolved) m.status = "resolved";
+  return { ok: true, mistake: m };
+}
+/** Pengu 复习提醒：未解决且最久没复习的卡点优先。 */
+export function mistakesReviewText(mistakes: MistakeRow[] = []): string {
+  const open = mistakes.filter((m) => m.status === "open")
+    .sort((a, b) => (a.lastReviewedDate || a.createdDate).localeCompare(b.lastReviewedDate || b.createdDate));
+  if (!mistakes.length) return "错题卡点本还是空的呢。学的时候卡住了就记一条，Pengu 会提醒你复习，卡点一个个消灭掉 🐧";
+  if (!open.length) return `错题卡点本里 ${mistakes.length} 条全部解决啦，太厉害了 🏅 继续保持，新的卡点随时记进来。`;
+  const lines = open.slice(0, 5).map((m) =>
+    `· 《${m.title}》${m.detail ? `：${m.detail.slice(0, 80)}` : ""}${m.solution ? ` 解决办法：${m.solution.slice(0, 80)}` : "（还没写解决办法）"}${m.reviewCount ? ` 已复习 ${m.reviewCount} 次` : " 还没复习过"}`);
+  return `你有 ${open.length} 个卡点还没解决，Pengu 盯着你复习哦 🐧
+${lines.join("\n")}
+先复习最上面这个，搞定后在学习日志页的错题卡点本里标记解决。`;
+}
+/* ---------- 访客留言板 ---------- */
+export function applySubmitMessage(s: Store, name: string, text: string): { id: number; message: MessageRow } {
+  refreshStore(s);
+  const row: MessageRow = {
+    id: s.nextMessageId ?? 1, name: name.slice(0, 20), text: text.slice(0, 300),
+    status: "pending", createdAt: new Date().toISOString(),
+  };
+  s.nextMessageId = row.id + 1;
+  s.messages = [...(s.messages ?? []), row].slice(-500);
+  return { id: row.id, message: row };
+}
+export function applyApproveMessage(s: Store, id: number): { ok: boolean } {
+  refreshStore(s);
+  const m = (s.messages ?? []).find((x) => x.id === id);
+  if (!m) return { ok: false };
+  m.status = "approved";
+  return { ok: true };
+}
+export function applyDeleteMessage(s: Store, id: number): { ok: boolean } {
+  refreshStore(s);
+  const before = (s.messages ?? []).length;
+  s.messages = (s.messages ?? []).filter((m) => m.id !== id);
+  return { ok: s.messages.length !== before };
+}
 export function appendChatMessages(s: Store, messages: { role: "me" | "pet"; text: string }[]): ChatRow[] {
   refreshStore(s);
   const rows = messages.map((m) => ({ id: s.nextChatId++, role: m.role, text: m.text }));
@@ -719,7 +847,7 @@ export function refusalReply(text: string): string {
   return REFUSAL_LINES[h % REFUSAL_LINES.length];
 }
 const OUT_OF_SCOPE_RE = /天气|下雨|气温|新闻|热搜|八卦|明星|绯闻|彩票|股票|基金|币价|房价|代写|帮我写作业|写完作业|考试答案|作弊|偷看|手机号|身份证|家庭住址|他家地址|密码是多少|违法|毒品|赌博|色情|笑话|唱歌|电影推荐|电视剧|游戏攻略|外卖|订票|旅游攻略|星座|算命|占卜/;
-const IN_SCOPE_RE = /学习|学了什么|学了啥|最近学|日志|笔记|计划|任务|打卡|金币|背包|徽章|成就|出生|生日|诞生|几号|日期|星期|周几|几点|时间|今天学|复习|自测|考考|出题|总结|概念|原理|区别|为什么|怎么理解|解释|讲讲|Python|FastAPI|RAG|Agent|C\+\+|算法|数据库|SQL|前端|后端|接口|项目|网站|github|仓库|提交|动态|Hello,? Penguin|Pengu|zoyare|简历|实习|面试|鼓励|加油|坚持不下去|好累|想放弃|专注|番茄|喂|吃面|吃鱼|摸摸|滑冰|转圈|睡觉|叫醒|提醒|状态|饿|心情|精力|饱腹|等级|经验/i;
+const IN_SCOPE_RE = /学习|学了什么|学了啥|最近学|日志|笔记|计划|任务|打卡|金币|背包|徽章|成就|错题|卡点|河南队|赛程|比分|出生|生日|诞生|几号|日期|星期|周几|几点|时间|今天学|复习|自测|考考|出题|总结|概念|原理|区别|为什么|怎么理解|解释|讲讲|Python|FastAPI|RAG|Agent|C\+\+|算法|数据库|SQL|前端|后端|接口|项目|网站|github|仓库|提交|动态|Hello,? Penguin|Pengu|zoyare|简历|实习|面试|鼓励|加油|坚持不下去|好累|想放弃|专注|番茄|喂|吃面|吃鱼|摸摸|滑冰|转圈|睡觉|叫醒|提醒|状态|饿|心情|精力|饱腹|等级|经验/i;
 export function isInScopeQuestion(text: string): boolean {
   const t = text.trim();
   if (!t) return false;
@@ -737,7 +865,7 @@ export function isLocalFastQuestion(text: string): boolean {
   const t = text.trim();
   if (!t || t.length > 60) return false;
   if (/为什么|原理|区别|怎么理解|解释|讲讲|分析|写一|帮我写|代码|报错|debug/i.test(t)) return false;
-  return /出生|生日|诞生|几号|日期|星期|周几|几点|现在几点|最近学|学了什么|学了啥|哪天学|哪天写|日志里|笔记里|记了什么|记录了什么|金币|背包|钱包|徽章|成就|你饿|饿不饿|想吃|状态|怎么样了|今天学什么|今天的任务|讲个笑话|github|仓库|提交|项目动态|最近.*项目/i.test(t);
+  return /出生|生日|诞生|几号|日期|星期|周几|几点|现在几点|最近学|学了什么|学了啥|哪天学|哪天写|日志里|笔记里|记了什么|记录了什么|金币|背包|钱包|徽章|成就|错题|卡点|河南队|赛程|比分|下一场|你饿|饿不饿|想吃|状态|怎么样了|今天学什么|今天的任务|讲个笑话|github|仓库|提交|项目动态|最近.*项目/i.test(t);
 }
 
 export function classifyChat(text: string): ChatCommand {
