@@ -462,6 +462,85 @@ function Home({ state, go }: { state: State; go: (p: Page) => void }) {
   );
 }
 
+/* ================= GitHub 动态（功能 3/6） ================= */
+interface GhRepo { name: string; description: string; language: string; stars: number; forks: number; updatedAt: string; url: string }
+interface GhEvent { type: string; repo: string; summary: string; createdAt: string; url: string }
+interface GhData { repos: GhRepo[]; events: GhEvent[]; fetchedAt: string; source: string; stale: boolean }
+
+function GithubActivity() {
+  const q = useQuery({
+    queryKey: ["github-activity"],
+    queryFn: async (): Promise<GhData> => {
+      const res = await fetch("/api/github");
+      const data = await res.json();
+      if (!res.ok || !data?.ok) throw new Error("github fetch failed");
+      return data.data as GhData;
+    },
+    staleTime: 60 * 60 * 1000,
+    retry: 1,
+  });
+  const d = q.data;
+  return (
+    <div className="card mt-5 p-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="font-display text-[22px]">🐙 GitHub 动态</h2>
+        <span className="chip" style={{ background: "var(--ice-soft)" }}>@zoyare · 自动同步</span>
+        {d?.stale && <span className="chip" style={{ background: "var(--amber-soft)" }}>GitHub 暂时连不上，展示上次同步</span>}
+        {d?.fetchedAt && !d.stale && (
+          <span className="text-xs font-bold text-[var(--dim)]">
+            同步于 {new Date(d.fetchedAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+          </span>
+        )}
+      </div>
+      {q.isLoading && <p className="mt-3 font-bold text-[var(--dim)]">Pengu 正在翻 GitHub…🐧</p>}
+      {q.isError && (
+        <p className="mt-3 font-bold text-[var(--dim)]">
+          GitHub 动态暂时拉不到，先看下面的项目卡，或直接去
+          <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" className="text-[var(--red)]"> github.com/zoyare ↗</a>
+        </p>
+      )}
+      {d && d.repos.length > 0 && (
+        <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+          {d.repos.map((r) => (
+            <a key={r.name} href={r.url} target="_blank" rel="noopener noreferrer"
+              className="rounded-2xl border border-[var(--border)] bg-[var(--ice-soft)] p-3.5 transition active:scale-[0.98]">
+              <div className="flex items-center justify-between gap-2">
+                <b className="truncate">{r.name}</b>
+                <span className="shrink-0 text-xs font-extrabold text-[var(--dim)]">★ {r.stars} · ⑂ {r.forks}</span>
+              </div>
+              {r.description && <p className="mt-1 line-clamp-2 text-sm leading-relaxed text-[var(--dim)]">{r.description}</p>}
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {r.language && <span className="chip">{r.language}</span>}
+                {r.updatedAt && (
+                  <span className="chip">更新 {new Date(r.updatedAt).toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai" })}</span>
+                )}
+              </div>
+            </a>
+          ))}
+        </div>
+      )}
+      {d && d.events.length > 0 && (
+        <>
+          <h3 className="mt-4 font-display text-lg">最近活动</h3>
+          <ul className="mt-1.5 space-y-1.5">
+            {d.events.map((e, i) => (
+              <li key={`${e.createdAt}-${i}`} className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                <span className="chip shrink-0">
+                  {new Date(e.createdAt).toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai", month: "numeric", day: "numeric" })}
+                </span>
+                <a href={e.url} target="_blank" rel="noopener noreferrer" className="font-extrabold text-[var(--red)]">
+                  {e.repo.replace("zoyare/", "")}
+                </a>
+                <span className="font-bold text-[var(--dim)]">{e.summary}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
 /* ================= Projects ================= */
 function Projects() {
   const [openQa, setOpenQa] = useState(0);
@@ -471,6 +550,8 @@ function Projects() {
       <p className="mt-1 max-w-2xl font-bold leading-relaxed text-[var(--dim)]">
         不堆数量，只做能演示、能讲清原理的。每个项目都写清：为什么做、怎么实现、卡在哪里、学到了什么。
       </p>
+
+      <GithubActivity />
 
       <div className="card mt-5 p-5">
         <span className="chip" style={{ background: "var(--amber-soft)" }}>正在孵化中 · 12 月 28 日开工</span>

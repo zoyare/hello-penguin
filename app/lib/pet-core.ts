@@ -472,8 +472,12 @@ export interface LocalReplyPet {
   coins: number; hunger: number; mood: number; energy: number; level: number; angry: boolean;
   inventoryText: string;
 }
-export function localReply(t: string, pet: LocalReplyPet, dates: string[], logs: LogRow[] = [], badges: BadgeView[] = []): string {
+export function localReply(t: string, pet: LocalReplyPet, dates: string[], logs: LogRow[] = [], badges: BadgeView[] = [], githubText = ""): string {
   const sortedLogs = [...logs].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  // GitHub 项目动态：基于服务端缓存的公开数据回答（功能 3/6）。
+  if (/github|仓库|提交|推送了什么|项目动态|最近.*项目|更新了什么/i.test(t)) {
+    return githubText || "GitHub 动态在项目页同步展示哦，仓库卡片和最近提交时间线都在那里，点「项目」页看看 🐧";
+  }
   if (/徽章|成就/.test(t)) {
     const got = badges.filter((b) => b.unlocked);
     const next = badges.filter((b) => !b.unlocked)
@@ -689,6 +693,7 @@ export type ChatCommand =
 /* 思考气泡文案：随问题类型变化，让用户看见 Pengu 在干什么。 */
 export function thinkingText(text: string): string {
   const t = text.trim();
+  if (/github|仓库|提交|项目动态/i.test(t)) return "看看 GitHub 动态…";
   if (/日志|笔记|学了什么|学了啥|出生|生日|诞生|记录/.test(t)) return "翻你的笔记中…";
   if (/几号|日期|星期|周几|几点|时间/.test(t)) return "看看我的小时钟…";
   if (/今天学什么|任务|计划|路线/.test(t)) return "翻翻学习计划…";
@@ -714,7 +719,7 @@ export function refusalReply(text: string): string {
   return REFUSAL_LINES[h % REFUSAL_LINES.length];
 }
 const OUT_OF_SCOPE_RE = /天气|下雨|气温|新闻|热搜|八卦|明星|绯闻|彩票|股票|基金|币价|房价|代写|帮我写作业|写完作业|考试答案|作弊|偷看|手机号|身份证|家庭住址|他家地址|密码是多少|违法|毒品|赌博|色情|笑话|唱歌|电影推荐|电视剧|游戏攻略|外卖|订票|旅游攻略|星座|算命|占卜/;
-const IN_SCOPE_RE = /学习|学了什么|学了啥|最近学|日志|笔记|计划|任务|打卡|金币|背包|徽章|成就|出生|生日|诞生|几号|日期|星期|周几|几点|时间|今天学|复习|自测|考考|出题|总结|概念|原理|区别|为什么|怎么理解|解释|讲讲|Python|FastAPI|RAG|Agent|C\+\+|算法|数据库|SQL|前端|后端|接口|项目|网站|Hello,? Penguin|Pengu|zoyare|简历|实习|面试|鼓励|加油|坚持不下去|好累|想放弃|专注|番茄|喂|吃面|吃鱼|摸摸|滑冰|转圈|睡觉|叫醒|提醒|状态|饿|心情|精力|饱腹|等级|经验/i;
+const IN_SCOPE_RE = /学习|学了什么|学了啥|最近学|日志|笔记|计划|任务|打卡|金币|背包|徽章|成就|出生|生日|诞生|几号|日期|星期|周几|几点|时间|今天学|复习|自测|考考|出题|总结|概念|原理|区别|为什么|怎么理解|解释|讲讲|Python|FastAPI|RAG|Agent|C\+\+|算法|数据库|SQL|前端|后端|接口|项目|网站|github|仓库|提交|动态|Hello,? Penguin|Pengu|zoyare|简历|实习|面试|鼓励|加油|坚持不下去|好累|想放弃|专注|番茄|喂|吃面|吃鱼|摸摸|滑冰|转圈|睡觉|叫醒|提醒|状态|饿|心情|精力|饱腹|等级|经验/i;
 export function isInScopeQuestion(text: string): boolean {
   const t = text.trim();
   if (!t) return false;
@@ -732,7 +737,7 @@ export function isLocalFastQuestion(text: string): boolean {
   const t = text.trim();
   if (!t || t.length > 60) return false;
   if (/为什么|原理|区别|怎么理解|解释|讲讲|分析|写一|帮我写|代码|报错|debug/i.test(t)) return false;
-  return /出生|生日|诞生|几号|日期|星期|周几|几点|现在几点|最近学|学了什么|学了啥|哪天学|哪天写|日志里|笔记里|记了什么|记录了什么|金币|背包|钱包|徽章|成就|你饿|饿不饿|想吃|状态|怎么样了|今天学什么|今天的任务|讲个笑话/.test(t);
+  return /出生|生日|诞生|几号|日期|星期|周几|几点|现在几点|最近学|学了什么|学了啥|哪天学|哪天写|日志里|笔记里|记了什么|记录了什么|金币|背包|钱包|徽章|成就|你饿|饿不饿|想吃|状态|怎么样了|今天学什么|今天的任务|讲个笑话|github|仓库|提交|项目动态|最近.*项目/i.test(t);
 }
 
 export function classifyChat(text: string): ChatCommand {

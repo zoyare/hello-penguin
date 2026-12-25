@@ -16,6 +16,7 @@ import {
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { configStatus, serviceRoleKey, supabaseUrl } from "./pet-auth.ts";
+import { getGithubActivity, githubSummaryText } from "./github.ts";
 
 export class PetApiError extends Error {
   status: number;
@@ -307,12 +308,16 @@ async function chatCommand(textRaw: string, deepseek?: DeepseekFn): Promise<Chat
     // 直接用共用数据回答，不调 DeepSeek，常见问题 1 秒内返回。
     const inScope = isInScopeQuestion(text);
     const fastLocal = !inScope || isLocalFastQuestion(text);
+    // GitHub 动态问题：用服务端缓存的公开数据本地回答，不调 DeepSeek。
+    const githubText = inScope && /github|仓库|提交|项目动态|最近.*项目/i.test(text)
+      ? githubSummaryText(await getGithubActivity())
+      : "";
     const ai = inScope && !fastLocal && deepseek ? await deepseek(text, snapshot, history) : null;
     const reply = !inScope ? refusalReply(text) : ai ?? `${localReply(text, {
       coins: snapshot.pet.coins, hunger: snapshot.pet.hunger, mood: snapshot.pet.mood,
       energy: snapshot.pet.energy, level: snapshot.pet.level, angry: !!snapshot.pet.angry,
       inventoryText: inventoryText(snapshot.pet),
-    }, snapshot.checkins, snapshot.logs, evaluateBadges(badgeMetrics(snapshot), snapshot.badges ?? {}))}${ai || fastLocal ? "" : "\n（DeepSeek 未配置或暂时不可用，这是本地问答回复）"}`;
+    }, snapshot.checkins, snapshot.logs, evaluateBadges(badgeMetrics(snapshot), snapshot.badges ?? {}), githubText)}${ai || fastLocal ? "" : "\n（DeepSeek 未配置或暂时不可用，这是本地问答回复）"}`;
     return transact((store) => {
       const [userMsg, petMsg] = appendChatMessages(store, [
         { role: "me", text }, { role: "pet", text: reply },

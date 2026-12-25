@@ -103,13 +103,23 @@ export const api = {
     if (lastState && !lastState.isOwner) {
       const cmd = classifyChat(text);
       const pet = lastState.pet;
+      // GitHub 动态：访客读公开接口的缓存数据本地回答。
+      let githubText = "";
+      if (/github|仓库|提交|项目动态|最近.*项目/i.test(text)) {
+        try {
+          const d = await requestJson("/api/github");
+          const ev = (d.data?.events ?? []).slice(0, 5)
+            .map((e: any) => `· ${String(e.createdAt).slice(0, 10)} 在 ${e.repo} ${e.summary}`).join("\n");
+          githubText = ev ? `最近的 GitHub 动态 🐧\n${ev}\n项目页有完整的仓库卡片和动态时间线哦。` : "";
+        } catch { githubText = ""; }
+      }
       const reply = cmd.type === "free" && !isInScopeQuestion(text)
         ? refusalReply(text)
         : cmd.type === "free"
         ? `${localReply(text, {
             coins: pet.coins, hunger: pet.hunger, mood: pet.mood, energy: pet.energy,
             level: pet.level, angry: pet.angry, inventoryText: inventoryTextFromState(lastState),
-          }, lastState.checkins, lastState.logs)}\n（访客模式是本地问答；主人解锁后可以 AI 聊天和执行打卡喂食）`
+          }, lastState.checkins, lastState.logs, lastState.badges ?? [], githubText)}\n（访客模式是本地问答；主人解锁后可以 AI 聊天和执行打卡喂食）`
         : "这是 zoyare 的小企鹅，访客只能看它散步。主人点面板里的小锁解锁后，才能打卡、喂食和陪玩哦。";
       const now = Date.now();
       return {

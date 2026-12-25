@@ -14,7 +14,7 @@
     "build": "next build",
     "dev": "next dev",
     "start": "next start",
-    "test": "node tests/pet-logic.test.mjs && node tests/pet-api.test.mjs"
+    "test": "node tests/pet-logic.test.mjs && node tests/pet-api.test.mjs && node tests/github.test.mjs"
   },
   "version": "1.0.0",
   "devDependencies": {
