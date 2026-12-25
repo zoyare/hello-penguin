@@ -410,56 +410,19 @@ function localReply(t: string, pet: PetRow, dates: string[]): string {
   return "唔，这个我还不太懂。问我「今天学什么」「我有多少金币」，或者说「打卡」「喂我吃面」「陪我玩」，我都能真的执行。";
 }
 
-export const api = {
-  async getState(_args: Record<string, never>): Promise<State> {
-    const { s, view } = await refresh();
-    const logs = [...s.logs].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
-    return { pet: view, checkins: s.checkins, logs, chat: s.chat.slice(-50), isOwner: true };
-  },
-  checkin: (_args: Record<string, never>) => doCheckin(),
-  feed: (args: { food: FoodKey }) => doFeed(args.food),
-  play: (_args: Record<string, never>) => doPlay(),
-  sleepToggle: (args: { sleep: boolean }) => doSleepToggle(args.sleep),
-  async renamePet(args: { name: string }): Promise<ActionResult> {
-    const { s, pet, dates } = await refresh();
-    pet.name = args.name.trim().slice(0, 12) || pet.name;
-    pet.lastTs = Date.now();
-    await saveStore(s);
-    return { ok: true, message: `好呀，以后就叫我${pet.name}`, say: `好呀，以后就叫我${pet.name}`, pet: toView(pet, dates), leveled: false };
-  },
-  async setReminder(args: { time: string }): Promise<ActionResult> {
-    const { s, pet, dates } = await refresh();
-    pet.reminder = args.time;
-    pet.lastRemindDate = "";
-    pet.lastTs = Date.now();
-    await saveStore(s);
-    return { ok: true, message: `好，每天 ${args.time} 还没打卡的话，我就冒出来喊你开始学习。`, say: `好，每天 ${args.time} 我喊你开始学习`, pet: toView(pet, dates), leveled: false };
-  },
-  async markReminded(_args: Record<string, never>): Promise<{ ok: boolean }> {
-    const s = await loadStore();
-    s.pet.lastRemindDate = shanghaiNow().date;
-    s.pet.lastTs = Date.now();
-    await saveStore(s);
-    return { ok: true };
-  },
-  async focusComplete(args: { minutes: number }): Promise<ActionResult> {
-    const { s, pet, dates } = await refresh();
-    pet.mood = clamp100(pet.mood + 10);
-    const leveled = gainExp(pet, args.minutes >= 25 ? 15 : 5);
-    pet.lastTs = Date.now();
-    await saveStore(s);
-    const rest = args.minutes <= 5;
-    return {
-      ok: true,
-      message: rest ? "休息结束啦，继续加油！" : "专注完成！这一段学得很扎实。起来活动一下，喝口水；今天任务全部学完后打卡，就能领 30 金币 + 1 份随机食物喂我。",
-      say: rest ? "休息结束，继续加油" : "专注完成！学完记得打卡领金币和食物",
-      pet: toView(pet, dates), leveled,
-    };
-  },
-  async chat(args: { text: string }): Promise<{
-    reply: string; say: string; pet: PetView;
-    directive: { type: "focus" | "openFood" | "none"; minutes: number };
-  }> {
+/* 写操作串行队列：快速连点/并发调用时排队执行，避免重复发奖或重复扣费。
+   内部 doCheckin/doFeed 等直接调用不经过队列，不会死锁。 */
+let writeQueue: Promise<unknown> = Promise.resolve();
+function serialize<T>(fn: () => Promise<T>): Promise<T> {
+  const run = writeQueue.then(fn, fn);
+  writeQueue = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+async function chatImpl(args: { text: string }): Promise<{
+  reply: string; say: string; pet: PetView;
+  directive: { type: "focus" | "openFood" | "none"; minutes: number };
+}> {
     const t = args.text.trim();
     const s0 = await loadStore();
     s0.chat.push({ id: s0.nextChatId++, role: "me", text: t });
@@ -523,7 +486,59 @@ export const api = {
     s1.chat = s1.chat.slice(-100);
     await saveStore(s1);
     return { reply, say, pet: petViewNow ?? (await refresh()).view, directive };
+}
+
+export const api = {
+  async getState(_args: Record<string, never>): Promise<State> {
+    const { s, view } = await refresh();
+    const logs = [...s.logs].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+    return { pet: view, checkins: s.checkins, logs, chat: s.chat.slice(-50), isOwner: true };
   },
+  checkin: (_args: Record<string, never>) => serialize(() => doCheckin()),
+  feed: (args: { food: FoodKey }) => serialize(() => doFeed(args.food)),
+  play: (_args: Record<string, never>) => serialize(() => doPlay()),
+  sleepToggle: (args: { sleep: boolean }) => serialize(() => doSleepToggle(args.sleep)),
+  async renamePet(args: { name: string }): Promise<ActionResult> {
+    const { s, pet, dates } = await refresh();
+    pet.name = args.name.trim().slice(0, 12) || pet.name;
+    pet.lastTs = Date.now();
+    await saveStore(s);
+    return { ok: true, message: `好呀，以后就叫我${pet.name}`, say: `好呀，以后就叫我${pet.name}`, pet: toView(pet, dates), leveled: false };
+  },
+  async setReminder(args: { time: string }): Promise<ActionResult> {
+    const { s, pet, dates } = await refresh();
+    pet.reminder = args.time;
+    pet.lastRemindDate = "";
+    pet.lastTs = Date.now();
+    await saveStore(s);
+    return { ok: true, message: `好，每天 ${args.time} 还没打卡的话，我就冒出来喊你开始学习。`, say: `好，每天 ${args.time} 我喊你开始学习`, pet: toView(pet, dates), leveled: false };
+  },
+  async markReminded(_args: Record<string, never>): Promise<{ ok: boolean }> {
+    const s = await loadStore();
+    s.pet.lastRemindDate = shanghaiNow().date;
+    s.pet.lastTs = Date.now();
+    await saveStore(s);
+    return { ok: true };
+  },
+  async focusComplete(args: { minutes: number }): Promise<ActionResult> {
+    const { s, pet, dates } = await refresh();
+    pet.mood = clamp100(pet.mood + 10);
+    const leveled = gainExp(pet, args.minutes >= 25 ? 15 : 5);
+    pet.lastTs = Date.now();
+    await saveStore(s);
+    const rest = args.minutes <= 5;
+    return {
+      ok: true,
+      message: rest ? "休息结束啦，继续加油！" : "专注完成！这一段学得很扎实。起来活动一下，喝口水；今天任务全部学完后打卡，就能领 30 金币 + 1 份随机食物喂我。",
+      say: rest ? "休息结束，继续加油" : "专注完成！学完记得打卡领金币和食物",
+      pet: toView(pet, dates), leveled,
+    };
+  },
+  chat(args: { text: string }): Promise<{
+    reply: string; say: string; pet: PetView;
+    directive: { type: "focus" | "openFood" | "none"; minutes: number };
+  }> { return serialize(() => chatImpl(args)); },
+  _unused: undefined as never,
   async addLog(args: { date: string; title: string; body: string; tags: string; checkText: string }): Promise<{ id: number }> {
     const s = await loadStore();
     const row: LogRow = { id: s.nextLogId++, ...args };
