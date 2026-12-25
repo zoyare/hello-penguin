@@ -160,36 +160,54 @@ export function App() {
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
       <Snow />
       <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)]/90 backdrop-blur pt-safe">
-        <div className="mx-auto flex max-w-5xl items-center gap-2 px-4 py-2.5">
+        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:px-6 md:gap-6 md:py-3.5">
+          {/* 左：logo + 站名 */}
           <button type="button" onClick={() => go("home")} aria-label="回到首页"
-            className="flex shrink-0 items-center gap-2">
-            <img decoding="async" src={penguinSmall.src} alt="" className="h-9 w-9 object-contain" />
+            className="flex shrink-0 items-center gap-2.5">
+            <img decoding="async" src={penguinSmall.src} alt="" className="h-10 w-10 object-contain" />
             <span className="text-left leading-tight">
-              <span className="hidden whitespace-nowrap font-display text-base min-[420px]:block sm:text-lg">Hello<span className="text-[var(--red)]">,</span> Penguin</span>
-              <span className="hidden text-[11px] font-bold text-[var(--dim)] sm:block">zoyare 的个人网站</span>
+              <span className="block whitespace-nowrap font-display text-lg">Hello<span className="text-[var(--red)]">,</span> Penguin</span>
+              <span className="hidden text-[11px] font-bold text-[var(--dim)] min-[420px]:block">zoyare 的个人网站</span>
             </span>
           </button>
-          <nav className="ml-auto flex gap-1" aria-label="主导航">
+          {/* 中：桌面导航胶囊（手机移到底部栏） */}
+          <nav className="mx-auto hidden items-center gap-1 rounded-full bg-[var(--surface2)] p-1 md:flex" aria-label="主导航">
             {NAV.map((n) => (
               <button key={n.key} type="button" onClick={() => go(n.key)}
                 aria-current={page === n.key ? "page" : undefined}
-                className={`whitespace-nowrap rounded-full px-2 py-1.5 text-[13px] font-extrabold sm:px-4 sm:text-sm ${
-                  page === n.key ? "bg-[var(--red)] text-white" : "text-[var(--dim)]"}`}>
+                className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-extrabold transition-colors lg:px-5 ${
+                  page === n.key ? "bg-[var(--red)] text-white" : "text-[var(--dim)] hover:text-[var(--text)]"}`}>
                 {n.label}
               </button>
             ))}
+          </nav>
+          {/* 右：语言 + 联系，与导航分组分隔 */}
+          <div className="ml-auto flex shrink-0 items-center gap-2 md:ml-0 md:border-l md:border-[var(--border)] md:pl-5">
             <button type="button" onClick={toggleLang} aria-label="Switch language / 切换语言"
-              className="whitespace-nowrap rounded-full bg-[var(--surface2)] px-2 py-1.5 text-[13px] font-extrabold text-[var(--dim)] transition-transform active:scale-95 sm:px-3 sm:text-sm">
+              className="whitespace-nowrap rounded-full bg-[var(--surface2)] px-3 py-2 text-sm font-extrabold text-[var(--dim)] transition-transform active:scale-95">
               {lang === "en" ? "中文" : "EN"}
             </button>
             <button type="button" onClick={() => setContactOpen(true)}
               aria-haspopup="dialog" aria-expanded={contactOpen}
-              className="whitespace-nowrap rounded-full bg-[var(--ice-soft)] px-2 py-1.5 text-[13px] font-extrabold text-[var(--navy)] transition-transform active:scale-95 sm:px-4 sm:text-sm">
+              className="whitespace-nowrap rounded-full bg-[var(--ice-soft)] px-4 py-2 text-sm font-extrabold text-[var(--navy)] transition-transform active:scale-95">
               联系我
             </button>
-          </nav>
+          </div>
         </div>
       </header>
+
+      {/* 手机底部悬浮导航：四等分，中英文都不挤 */}
+      <nav aria-label="主导航"
+        className="fixed inset-x-3 bottom-3 z-30 grid grid-cols-4 gap-1 rounded-full border-[1.5px] border-[var(--border)] bg-[var(--surface)]/95 p-1.5 shadow-[var(--shadow)] backdrop-blur md:hidden">
+        {NAV.map((n) => (
+          <button key={n.key} type="button" onClick={() => go(n.key)}
+            aria-current={page === n.key ? "page" : undefined}
+            className={`flex min-h-11 items-center justify-center rounded-full px-1 text-center text-[13px] font-extrabold leading-tight ${
+              page === n.key ? "bg-[var(--red)] text-white" : "text-[var(--dim)]"}`}>
+            {n.label}
+          </button>
+        ))}
+      </nav>
 
       <main className="relative z-[2] mx-auto max-w-5xl px-4 pb-28">
         {state.isPending && (
