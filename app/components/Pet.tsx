@@ -19,6 +19,38 @@ const ANGRY_LINES = [
   "气呼呼…快去学习打卡哄我", "再不打卡，我就一直跺脚",
 ];
 
+/** 小企鹅内置时钟：Asia/Shanghai 实时日期时间（含星期），每秒更新。 */
+function PenguinClock() {
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    setNow(new Date());
+    const id = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  if (!now) return null;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+  }).formatToParts(now);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "00";
+  const y = Number(get("year")), m = Number(get("month")), d = Number(get("day"));
+  const weekday = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"][
+    new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+  ];
+  const time = `${String(Number(get("hour")) % 24).padStart(2, "0")}:${get("minute")}:${get("second")}`;
+  return (
+    <div className="mb-2 flex justify-end">
+      <span className="inline-flex items-center gap-1 rounded-full bg-[var(--ice-soft)] px-2.5 py-1 text-[11px] font-bold leading-none text-[var(--dim)]"
+        role="timer" aria-label={`现在是北京时间 ${y}年${m}月${d}日 ${weekday} ${time}`}>
+        <span aria-hidden>🕐</span>
+        <span>{m}月{d}日 {weekday.replace("星期", "周")}</span>
+        <b className="font-round text-[12px] text-[var(--text)]">{time}</b>
+      </span>
+    </div>
+  );
+}
+
 interface FloatItem { id: number; text: string; dx: number }
 interface BurstItem { id: number; dx: number; dy: number; rot: number; color: string }
 
@@ -499,6 +531,7 @@ export function Pet({ state }: { state: State }) {
 
           {tab === "pet" ? (
             <div className="overflow-y-auto px-4 pb-4 pt-3">
+              <PenguinClock />
               {pet.angry && (
                 <div className="mb-3 rounded-2xl bg-[var(--red-soft)] px-3 py-2.5 text-sm font-bold leading-relaxed">
                   <b>💢 生气了！</b>

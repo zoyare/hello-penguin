@@ -374,8 +374,18 @@ async function deepseekReply(
 
 /* ---------- local chat fallback (commands execute for real) ---------- */
 function localReply(t: string, pet: PetRow, dates: string[]): string {
-  const today = shanghaiNow().date;
+  const now = shanghaiNow();
+  const today = now.date;
   const dayIndex = dayDiff(today, PLAN_START);
+  if (/几号|日期|星期|周几|几点|时间|今天是/.test(t)) {
+    const [y = 2026, m = 1, d = 1] = today.split("-").map(Number);
+    const weekday = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"][
+      new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+    ];
+    const hh = String(now.hour).padStart(2, "0");
+    const mm = String(now.minute).padStart(2, "0");
+    return `我有内置时钟哦 🐧 现在是北京时间 ${today} ${weekday} ${hh}:${mm}。`;
+  }
   if (/金币|背包|钱包/.test(t))
     return `你有 ${pet.coins} 金币，背包：${inventoryText(pet)}。金币和食物只能靠每天学习打卡领哦（30 金币 + 1 份随机食物）。`;
   if (/今天学什么|学什么|任务/.test(t)) {
