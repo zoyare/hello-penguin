@@ -81,6 +81,18 @@ Content-Type: application/json
 响应 `result`：`{ imported, alreadyImported, migrationId, backupId, backupFile, backupStore, warnings, state }`。
 导入前先备份当前数据：Supabase `pet_state` 备份行（`backupId`）+ 本地 `backups/` 文件（自托管时；Vercel serverless 文件系统只读，生产以备份行和响应回传的 `backupStore` 为准，调用方应把 `backupStore` 落盘到 workspace 私有备份）。随后按导入数据对齐 `checkins` 表与 `study_logs` 镜像，`pet.lastTs` 更新为导入时刻。结构/数值非法返回 400 不写库。
 
+## 每日自动快照与回档
+
+- 当天第一次成功写操作（打卡/喂食/陪玩/日志/聊天等）后，服务端异步把**写前**完整 Store 存入 Supabase `pet_state` 备份行 `zoyare-daily-YYYY-MM-DD`（北京时间日期），不阻塞操作响应；快照失败只记日志，不影响主操作。
+- 保留最近 14 天的 daily 快照，更旧的自动清理；`importStore` 的 migration 备份行（`zoyare-backup-*`）永不自动清理。
+- 隐私：`GET /api/pet/state` 对访客只返回宠物状态、打卡与学习日志，**聊天记录仅主人 Cookie / 同步密钥可见**；访客聊天走本地问答。
+
+回档方法（数据出错时）：
+
+1. 在 Supabase `pet_state` 表找到要恢复的备份行（`zoyare-daily-日期` 或 `zoyare-backup-*`），复制其 `state` JSON。
+2. 用同步密钥调用 `importStore`（见上一节），`migrationId` 用一个新的唯一值（如 `restore-20261226`），把备份 JSON 作为 Store 导入；导入前会自动再备份当前数据，且会同步对齐 `checkins` 表与 `study_logs` 镜像。
+3. 回读 `GET /api/pet/state` 核对金币/背包/经验/打卡/日志/聊天无误后，再继续正常操作。
+
 ## 配置 DeepSeek AI 聊天（可选）
 
 宠物聊天优先调用 DeepSeek（`deepseek-chat`），未配置或调用失败时自动回退本地问答。API key 是服务端密钥，**绝不要写进代码或提交到 GitHub**，代码只读环境变量 `DEEPSEEK_API_KEY`：

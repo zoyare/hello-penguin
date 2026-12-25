@@ -24,7 +24,13 @@ function seedStore() {
       reminder: "09:30", lastRemindDate: "", economySince: "2026-12-25",
       angry: 0, angryDays: 0, angryPenaltyDate: "", missedDates: "[]", lastTs: Date.now(),
     },
-    checkins: [], logs: [], chat: [], nextLogId: 1, nextChatId: 1,
+    checkins: [],
+    logs: [{ id: 1, date: "2026-12-25", title: "公开日志", body: "访客可见", tags: "", checkText: "" }],
+    chat: [
+      { id: 1, role: "me", text: "主人私聊问题" },
+      { id: 2, role: "pet", text: "主人私聊回复" },
+    ],
+    nextLogId: 2, nextChatId: 3,
   };
 }
 let row = { state: seedStore(), updated_at: "2026-12-25T13:00:00.000Z" };
@@ -33,6 +39,7 @@ let studyLogRows = [];
 let backupRows = [];
 let conflictOnce = false;
 let supabaseDown = false;
+let snapshotDown = false;
 let deepseekCalls = 0;
 let writeCalls = 0;
 let lastSupabaseHeaders = {};
@@ -52,10 +59,22 @@ globalThis.fetch = async (url, init = {}) => {
   if (supabaseDown) return json({ message: "down" }, 503);
   lastSupabaseHeaders = init.headers ?? {};
   const table = u.pathname.split("/").pop();
-  if (table === "pet_state" && method === "GET") return json(row ? [row] : []);
+  if (table === "pet_state" && method === "GET") {
+    const idParam = u.searchParams.get("id") ?? "";
+    if (idParam.startsWith("like.zoyare-daily-")) {
+      return json(backupRows.filter((r) => r.id.startsWith("zoyare-daily-")).map((r) => ({ id: r.id })));
+    }
+    return json(row ? [row] : []);
+  }
+  if (table === "pet_state" && method === "DELETE") {
+    const id = (u.searchParams.get("id") ?? "").replace("eq.", "");
+    backupRows = backupRows.filter((r) => r.id !== id);
+    return new Response(null, { status: 204 });
+  }
   if (table === "pet_state" && method === "POST") {
     const body = JSON.parse(init.body);
-    if (body.id !== "zoyare") { // 备份行
+    if (body.id !== "zoyare") { // 备份行（migration / daily 快照）
+      if (snapshotDown && body.id.startsWith("zoyare-daily-")) return json({ message: "snapshot down" }, 503);
       if (!backupRows.some((r) => r.id === body.id)) backupRows.push(body);
       return new Response(null, { status: 201 });
     }
@@ -123,6 +142,9 @@ globalThis.fetch = async (url, init = {}) => {
 };
 
 const http = await import("../app/lib/pet-http.ts");
+const { __flushDailySnapshotForTests, __resetDailySnapshotForTests } = await import("../app/lib/pet-db.ts");
+const migrationBackups = () => backupRows.filter((r) => r.id.startsWith("zoyare-backup-"));
+const dailyBackups = () => backupRows.filter((r) => r.id.startsWith("zoyare-daily-"));
 const stateRoute = { GET: http.handlePetState };
 const unlockRoute = { POST: http.handlePetUnlock };
 const actionRoute = { POST: http.handlePetAction };
@@ -136,13 +158,24 @@ const req = (path, { method = "GET", headers = {}, body } = {}) => new Request(`
 let passed = 0;
 async function test(name, fn) { await fn(); passed++; console.log(`ok ${passed} - ${name}`); }
 
-await test("访客可读状态且 isOwner=false", async () => {
+await test("访客可读状态且 isOwner=false，聊天隐藏、日志与宠物可见", async () => {
   const res = await stateRoute.GET(req("/api/pet/state"));
   assert.equal(res.status, 200);
   const data = await res.json();
   assert.equal(data.state.isOwner, false);
   assert.equal(data.state.pet.coins, 30);
   assert.equal(data.state.config.writeConfigured, true);
+  assert.deepEqual(data.state.chat, [], "访客不得拿到聊天记录");
+  assert.ok(!JSON.stringify(data).includes("主人私聊"), "响应全文不得含聊天内容");
+  assert.equal(data.state.logs[0].title, "公开日志", "学习日志访客仍可见");
+});
+
+await test("安全负向：伪造 Cookie/错误同步密钥仍是访客、无聊天", async () => {
+  for (const headers of [{ cookie: "hp_owner=forged" }, { "x-pet-sync-secret": "wrong" }]) {
+    const data = await (await stateRoute.GET(req("/api/pet/state", { headers }))).json();
+    assert.equal(data.state.isOwner, false);
+    assert.deepEqual(data.state.chat, []);
+  }
 });
 
 await test("新版 sb_secret_ 密钥只走 apikey 头不当 Bearer", async () => {
@@ -184,7 +217,21 @@ await test("正确 PIN 发 90 天 HttpOnly Cookie", async () => {
   ownerCookie = cookie.split(";")[0];
 });
 
+await test("主人 Cookie 与同步密钥可读聊天记录", async () => {
+  for (const headers of [{ cookie: ownerCookie }, { "x-pet-sync-secret": "test-sync-secret-0123456789abcdef" }]) {
+    const data = await (await stateRoute.GET(req("/api/pet/state", { headers }))).json();
+    assert.equal(data.state.isOwner, true);
+    assert.equal(data.state.chat.length, 2);
+    assert.equal(data.state.chat[0].text, "主人私聊问题");
+  }
+});
+
 await test("主人 Cookie 可喂食且背包优先不扣金币", async () => {
+  // 预置过期 daily 快照与 migration 备份，验证清理只删过期 daily。
+  backupRows.push(
+    { id: "zoyare-daily-2026-11-01", state: seedStore() },
+    { id: "zoyare-backup-keep-forever", state: seedStore() },
+  );
   const res = await actionRoute.POST(req("/api/pet/action", {
     method: "POST", headers: { cookie: ownerCookie },
     body: { action: "feed", args: { food: "fish" } },
@@ -194,6 +241,14 @@ await test("主人 Cookie 可喂食且背包优先不扣金币", async () => {
   assert.equal(data.result.ok, true);
   assert.equal(data.result.pet.coins, 30);
   assert.equal(data.result.pet.inventory.fish, 0);
+  await __flushDailySnapshotForTests();
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date());
+  const daily = dailyBackups();
+  assert.deepEqual(daily.map((r) => r.id), [`zoyare-daily-${today}`],
+    "当天第一次写应生成当日快照且清理 14 天前 daily");
+  assert.equal(daily[0].state.pet.invFish, 1, "快照应为写前状态");
+  assert.ok(backupRows.some((r) => r.id === "zoyare-backup-keep-forever"),
+    "migration 备份行不得被清理");
 });
 
 await test("同步密钥可打卡且重复打卡不发奖", async () => {
@@ -210,6 +265,8 @@ await test("同步密钥可打卡且重复打卡不发奖", async () => {
   assert.equal(data.result.ok, false);
   assert.equal(data.result.pet.coins, 60);
   assert.equal(checkinRows.length, 1);
+  await __flushDailySnapshotForTests();
+  assert.equal(dailyBackups().length, 1, "同日多次写只保留一份当日快照");
 });
 
 await test("CAS 冲突重试且不覆盖另一端写入", async () => {
@@ -302,7 +359,7 @@ await test("安全负向：importStore 未授权/仅Cookie/错误密钥均 401 �
   }
   assert.equal(writeCalls, before);
   assert.equal(row.state.pet.coins, coinsBefore);
-  assert.equal(backupRows.length, 0);
+  assert.equal(migrationBackups().length, 1, "未授权导入不得新增备份（仅预置的 keep-forever）");
 });
 
 await test("边界/非法：14 类非法 Store 与 migrationId 均 400 且不写", async () => {
@@ -347,8 +404,9 @@ await test("集成/一致性：正常导入覆盖、备份落盘+备份行、che
   assert.equal(data.result.state.logs[0].title, "小企鹅的诞生");
   assert.equal(data.result.backupStore.pet.coins, coinsBefore);
   assert.ok(data.result.backupId?.startsWith("zoyare-backup-"));
-  assert.equal(backupRows.length, 1);
-  assert.equal(backupRows[0].state.pet.coins, coinsBefore);
+  const mig = migrationBackups().find((r) => r.id === data.result.backupId);
+  assert.ok(mig, "导入备份行应存在");
+  assert.equal(mig.state.pet.coins, coinsBefore);
   const files = readdirSync(backupDir);
   assert.equal(files.length, 1);
   const saved = JSON.parse(readFileSync(path.join(backupDir, files[0]), "utf8"));
@@ -368,7 +426,7 @@ await test("幂等：重复同一 migrationId 不重复导入、不重复备份"
   assert.equal(data.result.imported, false);
   assert.equal(data.result.alreadyImported, true);
   assert.equal(row.state.pet.coins, 30);
-  assert.equal(backupRows.length, 1);
+  assert.equal(migrationBackups().length, 2, "重复导入不新增备份（keep-forever + 首次导入）");
 });
 
 await test("回归：导入后今日重复打卡不发奖", async () => {
@@ -418,6 +476,53 @@ await test("故障注入：Supabase 不可用时导入/喂食 503 且数据不�
   assert.equal(JSON.stringify(row.state), snapshot);
   const state = await (await stateRoute.GET(req("/api/pet/state"))).json();
   assert.equal(state.state.pet.coins, 0, "故障恢复后数据仍为导入前状态");
+});
+
+await test("故障注入：每日快照失败时主操作仍成功", async () => {
+  __resetDailySnapshotForTests();
+  snapshotDown = true;
+  try {
+    const res = await actionRoute.POST(req("/api/pet/action", {
+      method: "POST", headers: { cookie: ownerCookie },
+      body: { action: "play", args: { kind: "pat" } },
+    }));
+    assert.equal(res.status, 200, "快照失败不得拖垮主操作");
+    assert.equal((await res.json()).result.ok, true);
+    await __flushDailySnapshotForTests();
+  } finally {
+    snapshotDown = false;
+  }
+});
+
+await test("并发：两边同时写都成功且当日快照仍只有一份", async () => {
+  __resetDailySnapshotForTests();
+  const [a, b] = await Promise.all([
+    actionRoute.POST(req("/api/pet/action", {
+      method: "POST", headers: { cookie: ownerCookie },
+      body: { action: "play", args: { kind: "pat" } },
+    })),
+    actionRoute.POST(req("/api/pet/action", {
+      method: "POST", headers: syncHeaders,
+      body: { action: "play", args: { kind: "pat" } },
+    })),
+  ]);
+  assert.equal(a.status, 200);
+  assert.equal(b.status, 200);
+  await __flushDailySnapshotForTests();
+  assert.equal(dailyBackups().length, 1);
+});
+
+await test("隐私回归：访客最终状态仍无聊天、日志可见", async () => {
+  await actionRoute.POST(req("/api/pet/action", {
+    method: "POST", headers: syncHeaders,
+    body: { action: "appendChat", args: { userText: "回档测试", petText: "收到" } },
+  }));
+  const data = await (await stateRoute.GET(req("/api/pet/state"))).json();
+  assert.deepEqual(data.state.chat, []);
+  assert.ok(!JSON.stringify(data).includes("回档测试"));
+  assert.ok(Array.isArray(data.state.logs));
+  const owner = await (await stateRoute.GET(req("/api/pet/state", { headers: { cookie: ownerCookie } }))).json();
+  assert.ok(owner.state.chat.some((m) => m.text === "回档测试"), "主人仍能看到聊天记录");
 });
 
 console.log(`\n全部 ${passed} 项测试通过`);

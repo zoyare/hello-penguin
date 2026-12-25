@@ -72,6 +72,64 @@ export async function readPetState(isOwner: boolean): Promise<State> {
   return stateFromStore(clone(store), isOwner, config);
 }
 
+/* ---------- 每日自动快照（备份/回档） ----------
+ * 当天第一次成功写操作后，异步把写前 Store 存入 pet_state 备份行
+ * zoyare-daily-YYYY-MM-DD（Asia/Shanghai 日期）。不阻塞响应、不拖慢
+ * 操作；失败只记日志，下一个实例/次日再试，主操作不受影响。
+ * 保留最近 14 天，清理更旧的 daily 行；migration 备份行永不清理。 */
+const dailySnapshotAttempted = new Set<string>();
+let dailySnapshotInFlight: Promise<void> = Promise.resolve();
+
+function shanghaiDate(offsetDays = 0): string {
+  const d = new Date(Date.now() + offsetDays * 86400000);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(d);
+}
+
+async function runDailySnapshot(key: string, storeBeforeWrite: Store): Promise<void> {
+  const today = shanghaiDate();
+  try {
+    await rest("pet_state", key, {
+      method: "POST",
+      headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+      body: JSON.stringify({
+        id: `zoyare-daily-${today}`, state: storeBeforeWrite,
+        updated_at: new Date().toISOString(),
+      }),
+    });
+    // 清理 14 天前的 daily 快照（保留含今天在内最近 14 天）。
+    const cutoff = shanghaiDate(-13);
+    const res = await rest("pet_state?id=like.zoyare-daily-*&select=id", key);
+    if (res.ok) {
+      const rows = (await res.json()) as { id: string }[];
+      for (const r of rows) {
+        const date = r.id.slice("zoyare-daily-".length);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(date) && date < cutoff) {
+          await rest(`pet_state?id=eq.${encodeURIComponent(r.id)}`, key,
+            { method: "DELETE", headers: { Prefer: "return=minimal" } });
+        }
+      }
+    }
+  } catch (e) {
+    console.warn("[pet] 每日快照失败（不影响主操作）:", e instanceof Error ? e.message : e);
+  }
+}
+
+function scheduleDailySnapshot(key: string, storeBeforeWrite: Store): void {
+  const today = shanghaiDate();
+  if (dailySnapshotAttempted.has(today)) return;
+  dailySnapshotAttempted.add(today);
+  dailySnapshotInFlight = runDailySnapshot(key, clone(storeBeforeWrite));
+}
+
+/** 仅供隔离测试等待异步快照完成。 */
+export function __flushDailySnapshotForTests(): Promise<void> {
+  return dailySnapshotInFlight;
+}
+/** 仅供隔离测试模拟新实例/新的一天。 */
+export function __resetDailySnapshotForTests(): void {
+  dailySnapshotAttempted.clear();
+}
+
 interface TxOutcome<T> {
   result: T;
   checkinInsert?: { checkin_date: string; reward_coins: number; food: string };
@@ -91,6 +149,7 @@ async function transact<T>(mutator: (store: Store) => TxOutcome<T>): Promise<T> 
   for (let attempt = 0; attempt < 6; attempt++) {
     const row = await readRow(key);
     const store = row ? normalizeStore(clone(row.state)) : defaultStore();
+    const storeBeforeWrite = clone(store);
     const outcome = mutator(store);
     const nowIso = new Date().toISOString();
     let res: Response;
@@ -118,6 +177,7 @@ async function transact<T>(mutator: (store: Store) => TxOutcome<T>): Promise<T> 
     if (res.ok) {
       const rows = (await res.json().catch(() => [])) as unknown[];
       if (Array.isArray(rows) && rows.length > 0) {
+        scheduleDailySnapshot(key, storeBeforeWrite);
         await runSideEffects(key, outcome);
         return outcome.result;
       }

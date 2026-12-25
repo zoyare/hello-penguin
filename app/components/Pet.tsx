@@ -874,7 +874,9 @@ function ChatPane({ state, say, onDirective, onCelebrate, onAnim }: {
           <div className="flex items-start gap-2">
             <img src={penguinSmall.src} alt="" className="h-8 w-8 shrink-0 object-contain" />
             <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-tl-sm bg-[var(--surface2)] px-3 py-2 text-sm leading-relaxed">
-              {`你好呀 zoyare，我是${state.pet.name}，你的 AI 小助手。\n我能告诉你今天学什么、提醒你学习、陪你专注计时，也能陪聊、讲笑话、解答学习问题。试试下面的快捷问题，或者直接打字问我。`}
+              {state.isOwner
+                ? `你好呀 zoyare，我是${state.pet.name}，你的 AI 小助手。\n我能告诉你今天学什么、提醒你学习、陪你专注计时，也能陪聊、讲笑话、解答学习问题。试试下面的快捷问题，或者直接打字问我。`
+                : `你好呀，我是${state.pet.name}，zoyare 的小企鹅。\n访客模式下我只能陪你本地问答、看我散步；主人解锁后才能 AI 聊天、打卡和喂食哦。`}
             </div>
           </div>
         )}

@@ -229,7 +229,8 @@ export function normalizeStore(raw: unknown): Store {
 export function stateFromStore(s: Store, isOwner: boolean, config?: PetConfigStatus): State {
   const { view } = refreshStore(s);
   const logs = [...s.logs].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
-  return { pet: view, checkins: s.checkins, logs, chat: s.chat.slice(-50), isOwner, config };
+  // 隐私：聊天记录只给主人（Cookie/同步密钥）；访客只看宠物状态与学习日志。
+  return { pet: view, checkins: s.checkins, logs, chat: isOwner ? s.chat.slice(-50) : [], isOwner, config };
 }
 
 /* ---------- core operations ---------- */
