@@ -1,0 +1,1034 @@
+"use client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, type State } from "./api";
+
+const FIELDS: any = { addLog: { title: {}, body: {}, tags: {}, checkText: {} } };
+import { Pet } from "./Pet";
+import { PLAN_NOTES, PLAN_START, PLAN_DAYS, RESOURCES, ROAD, addDaysStr, dateLabel } from "./content";
+import { penguinMain, penguinSmall } from "./penguin-assets";
+
+type Page = "home" | "projects" | "log" | "about";
+
+const EMAIL = "zoyaire@gmail.com";
+const GITHUB_URL = "https://github.com/zoyare";
+
+/** Copy with a textarea fallback — clipboard API can be blocked in iframes. */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+}
+
+type CopyState = "idle" | "copied" | "failed";
+
+/**
+ * GitHub + email contact actions with visible feedback.
+ * A bare mailto: silently does nothing when no mail app is set up (the
+ * original bug), so clicking the email also copies the address and says so.
+ */
+function ContactButtons() {
+  const [copyState, setCopyState] = useState<CopyState>("idle");
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  const copyEmail = async () => {
+    const ok = await copyText(EMAIL);
+    setCopyState(ok ? "copied" : "failed");
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setCopyState("idle"), 4000);
+  };
+
+  return (
+    <div className="flex flex-col gap-2">
+      <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer"
+        aria-label="在新窗口打开 zoyare 的 GitHub 主页"
+        className="btn-ghost justify-center active:scale-95">
+        GitHub · github.com/zoyare ↗
+      </a>
+      <a href={`mailto:${EMAIL}`} onClick={() => void copyEmail()}
+        aria-label={`给 ${EMAIL} 发邮件（同时复制邮箱地址）`}
+        className="btn-red justify-center active:scale-95">
+        ✉️ 邮箱 · {EMAIL}
+      </a>
+      <button type="button" onClick={() => void copyEmail()}
+        aria-label="复制邮箱地址"
+        className="btn-ghost justify-center active:scale-95">
+        {copyState === "copied" ? "✓ 已复制邮箱" : "📋 复制邮箱地址"}
+      </button>
+      <p aria-live="polite" className="min-h-5 text-center text-sm font-bold">
+        {copyState === "copied" && (
+          <span className="text-[var(--green)]">✓ 邮箱已复制：{EMAIL}，粘贴到任意邮箱就能联系我</span>
+        )}
+        {copyState === "failed" && (
+          <span className="text-[var(--red)]">复制没成功，请长按或手动记下：{EMAIL}</span>
+        )}
+        {copyState === "idle" && (
+          <span className="text-[var(--dim)]">点邮箱会打开邮件应用并复制地址，没装邮件应用也不怕</span>
+        )}
+      </p>
+    </div>
+  );
+}
+
+function ContactSheet({ onClose }: { onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label="联系我">
+      <button type="button" aria-label="关闭联系面板" onClick={onClose}
+        className="absolute inset-0 bg-black/45" />
+      <div className="card relative mx-3 mb-3 w-full max-w-sm p-5 pb-safe sm:mb-0">
+        <div className="mb-3 flex items-start gap-3">
+          <img src={penguinSmall.src} alt="" className="h-12 w-12 object-contain" />
+          <div className="min-w-0 flex-1">
+            <h2 className="font-display text-[22px] leading-tight">联系我</h2>
+            <p className="text-sm font-bold text-[var(--dim)]">实习机会、项目交流，或者单纯想聊聊企鹅，都欢迎。</p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="关闭"
+            className="shrink-0 rounded-full bg-[var(--surface2)] px-3 py-1.5 font-extrabold text-[var(--dim)] active:scale-95">
+            ✕
+          </button>
+        </div>
+        <ContactButtons />
+      </div>
+    </div>
+  );
+}
+
+const NAV: { key: Page; label: string }[] = [
+  { key: "home", label: "首页" },
+  { key: "projects", label: "项目" },
+  { key: "log", label: "学习日志" },
+  { key: "about", label: "关于我" },
+];
+
+export function App() {
+  const [page, setPage] = useState<Page>("home");
+  const [contactOpen, setContactOpen] = useState(false);
+  const state = useQuery({ queryKey: ["state"], queryFn: () => api.getState({}) });
+
+  const go = (p: Page) => {
+    setPage(p);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  return (
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
+      <Snow />
+      <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)]/90 backdrop-blur pt-safe">
+        <div className="mx-auto flex max-w-5xl items-center gap-2 px-4 py-2.5">
+          <button type="button" onClick={() => go("home")} aria-label="回到首页"
+            className="flex shrink-0 items-center gap-2">
+            <img src={penguinSmall.src} alt="" className="h-9 w-9 object-contain" />
+            <span className="text-left leading-tight">
+              <span className="hidden whitespace-nowrap font-display text-base min-[420px]:block sm:text-lg">Hello<span className="text-[var(--red)]">,</span> Penguin</span>
+              <span className="hidden text-[11px] font-bold text-[var(--dim)] sm:block">zoyare 的个人网站</span>
+            </span>
+          </button>
+          <nav className="ml-auto flex gap-1" aria-label="主导航">
+            {NAV.map((n) => (
+              <button key={n.key} type="button" onClick={() => go(n.key)}
+                aria-current={page === n.key ? "page" : undefined}
+                className={`whitespace-nowrap rounded-full px-2 py-1.5 text-[13px] font-extrabold sm:px-4 sm:text-sm ${
+                  page === n.key ? "bg-[var(--red)] text-white" : "text-[var(--dim)]"}`}>
+                {n.label}
+              </button>
+            ))}
+            <button type="button" onClick={() => setContactOpen(true)}
+              aria-haspopup="dialog" aria-expanded={contactOpen}
+              className="whitespace-nowrap rounded-full bg-[var(--ice-soft)] px-2 py-1.5 text-[13px] font-extrabold text-[var(--navy)] transition-transform active:scale-95 sm:px-4 sm:text-sm">
+              联系我
+            </button>
+          </nav>
+        </div>
+      </header>
+
+      <main className="relative z-[2] mx-auto max-w-5xl px-4 pb-28">
+        {state.isPending && (
+          <div className="py-24 text-center">
+            <img src={penguinMain.src} alt="" className="mx-auto h-28 w-28 object-contain" />
+            <p className="mt-3 font-bold text-[var(--dim)]">小企鹅正在从云端游过来…</p>
+          </div>
+        )}
+        {state.error && (
+          <div className="py-24 text-center">
+            <p className="font-bold">云端数据没加载出来，检查一下网络再刷新。</p>
+            <button type="button" className="btn-red mt-4" onClick={() => state.refetch()}>重新加载</button>
+          </div>
+        )}
+        {state.data && (
+          <>
+            {page === "home" && <Home state={state.data} go={go} />}
+            {page === "projects" && <Projects />}
+            {page === "log" && <StudyLog state={state.data} />}
+            {page === "about" && <About />}
+          </>
+        )}
+      </main>
+
+      <footer className="relative z-[2] border-t border-[var(--border)] pb-24 pt-6 text-center text-sm font-bold text-[var(--dim)]">
+        <p><span className="font-display text-base text-[var(--text)]">Hello, Penguin</span> · zoyare 的学习与项目记录</p>
+        <p className="mt-1">12 周计划：2026.12.28 — 2027.03.21</p>
+      </footer>
+
+      {state.data && <Pet state={state.data} />}
+      {contactOpen && <ContactSheet onClose={() => setContactOpen(false)} />}
+    </div>
+  );
+}
+
+function Snow() {
+  const flakes = useMemo(
+    () => Array.from({ length: 26 }, (_, i) => ({
+      left: (i * 37.7) % 100,
+      size: 3 + ((i * 13) % 5),
+      dur: 11 + ((i * 7) % 12),
+      delay: -((i * 3.1) % 14),
+    })), []);
+  return (
+    <div aria-hidden>
+      {flakes.map((f, i) => (
+        <span key={i} className="snowflake"
+          style={{ left: `${f.left}%`, width: f.size, height: f.size, animationDuration: `${f.dur}s`, animationDelay: `${f.delay}s` }} />
+      ))}
+    </div>
+  );
+}
+
+function SectionTitle({ title, sub }: { title: string; sub?: string }) {
+  return (
+    <div className="mb-4 mt-10">
+      <h2 className="font-display text-[26px] leading-tight">{title}</h2>
+      {sub && <p className="mt-1 font-bold text-[var(--dim)]">{sub}</p>}
+    </div>
+  );
+}
+
+/* ================= Home ================= */
+function Home({ state, go }: { state: State; go: (p: Page) => void }) {
+  const pet = state.pet;
+  const [heroLine, setHeroLine] = useState("Hello, World! 点点我试试");
+  const lines = [
+    "Hello, World! 点点我试试", "12 月 28 日正式开工，蛋已经在孵了",
+    "关掉教程，空白重写，才算真会", "今天也要写一道 C++ 算法题",
+    "河南队，加油！比赛日最开心", "RAG 主项目在第 7 周等我",
+    "教程当字典，不当电视剧", "卡住 20 分钟，只求一个提示", "周日空白重建，雷打不动",
+  ];
+  const [li, setLi] = useState(0);
+  const [jumpKey, setJumpKey] = useState(0);
+  const week = pet.planDayIndex < 0 ? 0 : Math.min(12, Math.floor(pet.planDayIndex / 7) + 1);
+  const [roadIdx, setRoadIdx] = useState(0);
+  const road = ROAD[roadIdx] ?? ROAD[0]!;
+
+  return (
+    <div>
+      <section className="grid items-center gap-6 pb-4 pt-8 sm:grid-cols-[1.15fr_.85fr]">
+        <div>
+          <span className="chip" style={{ background: "var(--red-soft)", color: "var(--red)" }}>
+            Python + AI 应用开发 · 正在准备实习
+          </span>
+          <h1 className="mt-3 font-display text-[40px] leading-[1.15] sm:text-[52px]">
+            你好，我是 <span className="text-[var(--red)]">zoyare</span>
+          </h1>
+          <p className="mt-2 font-display text-xl text-[var(--navy)]">Hello, Penguin — 一只正在学 AI 的小企鹅</p>
+          <p className="mt-3 leading-relaxed text-[var(--dim)]">
+            大四学生，专注 <b className="text-[var(--text)]">Python + AI 应用开发</b>。
+            我不只看教程——每个知识点都关掉教程独立重写，再改一个需求变式，把学习过程做成
+            <b className="text-[var(--text)]">能演示、能讲清原理的项目</b>。
+          </p>
+          <div className="mt-5 flex flex-wrap gap-2.5">
+            <button type="button" className="btn-red" onClick={() => go("projects")}>看我的项目 →</button>
+            <button type="button" className="btn-ghost" onClick={() => go("log")}>看学习日志</button>
+          </div>
+          <div className="mt-6 flex gap-6">
+            {([["12 周", "系统学习计划"], ["3–5 小时", "每天投入"], ["12 月 28 日", "正式开工"]] as const).map(([v, l]) => (
+              <div key={l}>
+                <div className="font-round text-[22px] font-bold">{v}</div>
+                <div className="text-[13px] font-bold text-[var(--dim)]">{l}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="relative mx-auto w-full max-w-[340px]">
+          <div className="hero-penguin-shadow absolute inset-x-6 bottom-2 h-16 rounded-[50%] bg-[var(--ice-soft)]" aria-hidden />
+          <button type="button" aria-label="点一点大企鹅，它会跳起来转圈并换一句话"
+            className="hero-penguin relative block w-full cursor-pointer select-none"
+            onClick={() => {
+              const next = (li + 1) % lines.length;
+              setLi(next);
+              setHeroLine(lines[next] ?? lines[0]!);
+              setJumpKey((k) => k + 1);
+            }}>
+            <span className="hero-penguin-stage relative mx-auto block w-[86%]">
+              <span className="hero-penguin-float relative block">
+                <span key={jumpKey} className={`relative block ${jumpKey > 0 ? "hero-penguin-jump" : ""}`}>
+                  <img src={penguinMain.src} alt="可爱的小企鹅形象" draggable={false}
+                    className="block w-full object-contain drop-shadow-[0_14px_18px_rgba(34,49,64,.22)]" />
+                  <span className="hero-penguin-eyelid hero-penguin-eyelid-left" aria-hidden />
+                  <span className="hero-penguin-eyelid hero-penguin-eyelid-right" aria-hidden />
+                </span>
+              </span>
+              {([
+                ["2%", "16%", 20, "var(--amber)", "0s"],
+                ["90%", "10%", 24, "var(--pink)", ".7s"],
+                ["97%", "42%", 16, "var(--amber)", "1.3s"],
+                ["0%", "58%", 15, "var(--ice)", ".4s"],
+                ["88%", "76%", 18, "var(--amber)", "1s"],
+                ["6%", "84%", 14, "var(--pink)", "1.6s"],
+              ] as const).map(([left, top, size, color, delay], i) => (
+                <span key={i} aria-hidden className="hero-sparkle"
+                  style={{ left, top, fontSize: size, color, animationDelay: delay }}>✦</span>
+              ))}
+              {jumpKey > 0 && (
+                <span key={`burst-${jumpKey}`} aria-hidden>
+                  {([
+                    ["-64px", "-52px", "-40deg", "var(--amber)"],
+                    ["-38px", "-78px", "30deg", "var(--pink)"],
+                    ["0px", "-88px", "70deg", "var(--red)"],
+                    ["42px", "-76px", "-25deg", "var(--ice)"],
+                    ["68px", "-46px", "45deg", "var(--amber)"],
+                    ["72px", "6px", "-60deg", "var(--pink)"],
+                    ["-74px", "4px", "55deg", "var(--ice)"],
+                    ["0px", "34px", "20deg", "var(--amber)"],
+                  ] as const).map(([dx, dy, rot, color], i) => (
+                    <span key={i} className="pet-burst"
+                      style={{ background: color, ["--dx" as string]: dx, ["--dy" as string]: dy, ["--rot" as string]: rot }} />
+                  ))}
+                </span>
+              )}
+            </span>
+          </button>
+          <div key={li} aria-live="polite"
+            className="hero-line-pop relative mx-auto -mt-2 w-max max-w-full rounded-2xl border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-center text-sm font-extrabold shadow-[var(--shadow-sm)]">
+            {heroLine}
+          </div>
+          <div className="relative z-[2] mt-3 flex flex-wrap justify-center gap-1.5">
+            <span className="chip">FastAPI · 正在攻克 · 第 1 周</span>
+            <span className="chip">RAG 知识库 · 主项目 · 第 7–9 周</span>
+            <span className="chip">C++ 算法 · 每天 1 道</span>
+          </div>
+        </div>
+      </section>
+
+      <SectionTitle title="最近在忙什么" sub="项目、笔记、进度，一眼看完" />
+      <div className="grid gap-3 sm:grid-cols-3">
+        <button type="button" onClick={() => go("projects")} className="card p-4 text-left">
+          <span className="chip" style={{ background: "var(--amber-soft)" }}>正在孵化中</span>
+          <h3 className="mt-2 font-display text-xl">AI 学习任务管理器</h3>
+          <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+            输入一个学习目标，AI 自动拆成任务并保存。12 月 28 日开工，第一周就要做出能演示的完整流程。
+          </p>
+          <div className="mt-2 flex gap-1.5"><span className="chip">Python</span><span className="chip">FastAPI</span></div>
+          <span className="mt-2 block font-extrabold text-[var(--red)]">去看看 →</span>
+        </button>
+        <button type="button" onClick={() => go("log")} className="card p-4 text-left">
+          <span className="chip" style={{ background: "var(--ice-soft)" }}>第一篇 · 12 月 28 日</span>
+          <h3 className="mt-2 font-display text-xl">函数、列表、字典与 JSON</h3>
+          <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+            学习日志从开工第一天开始记：知识点、易错点、自测问题，还有「今天能独立写什么」。
+          </p>
+          <div className="mt-2 flex gap-1.5"><span className="chip">Python</span><span className="chip">学习日志</span></div>
+          <span className="mt-2 block font-extrabold text-[var(--red)]">去看看 →</span>
+        </button>
+        <div className="card p-4">
+          <span className="chip" style={{ background: "var(--green-soft)" }}>12 周计划 · {pet.planDayIndex < 0 ? "即将开工" : "进行中"}</span>
+          <h3 className="mt-2 font-display text-xl">走到哪一周了？</h3>
+          <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+            2026 年 12 月 28 日到 2027 年 3 月 21 日，从 Python 工程化一路走到 RAG 主项目和实习投递。
+          </p>
+          <div className="mt-3 flex items-baseline gap-2">
+            <span className="font-round text-2xl font-bold">第 {week} / 12 周</span>
+            <span className="text-sm font-bold text-[var(--dim)]">
+              {pet.planDayIndex < 0 ? "蓄势待发" : `已打卡 ${pet.totalCheckins} 天`}
+            </span>
+          </div>
+          <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-[var(--surface2)]">
+            <div className="h-full rounded-full bg-[var(--green)] transition-all"
+              style={{ width: `${Math.max(0, Math.min(100, ((pet.planDayIndex + 1) / PLAN_DAYS) * 100))}%` }} />
+          </div>
+        </div>
+      </div>
+
+      <SectionTitle title="12 周路线图" sub="点任意一个阶段，看那几周学什么、产出什么" />
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="12 周路线图阶段">
+        {ROAD.map((r, i) => (
+          <button key={r.wk} type="button" role="tab" aria-selected={roadIdx === i}
+            onClick={() => setRoadIdx(i)}
+            className={`flex items-center gap-2 rounded-2xl border-[1.5px] px-3 py-2 text-left ${
+              roadIdx === i ? "border-[var(--red)] bg-[var(--red-soft)]" : "border-[var(--border)] bg-[var(--surface)]"}`}>
+            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-round text-[13px] font-bold ${
+              roadIdx === i ? "bg-[var(--red)] text-white" : "bg-[var(--ice-soft)]"}`}>{r.wk}</span>
+            <span className="leading-tight">
+              <b className="block text-sm">{r.title}</b>
+              <span className="text-[12px] font-bold text-[var(--dim)]">{r.sub}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+      <div className="card mt-3 p-5">
+        <div className="text-[13px] font-extrabold text-[var(--red)]">{road.when}</div>
+        <h3 className="mt-1 font-display text-[22px]">{road.title} · {road.sub}</h3>
+        <div className="mt-3 grid gap-4 sm:grid-cols-2">
+          <div>
+            <h4 className="font-extrabold">学什么</h4>
+            <ul className="mt-1.5 space-y-1 text-[15px] leading-relaxed text-[var(--dim)]">
+              {road.learn.map((x) => <li key={x}>· {x}</li>)}
+            </ul>
+          </div>
+          <div>
+            <h4 className="font-extrabold">产出什么</h4>
+            <ul className="mt-1.5 space-y-1 text-[15px] leading-relaxed text-[var(--dim)]">
+              {road.out.map((x) => <li key={x}>· {x}</li>)}
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <SectionTitle title="我的学习方法" sub="跟着教程敲完 ≠ 会写。所以每个知识点都过三遍" />
+      <div className="grid gap-3 sm:grid-cols-3">
+        {([
+          ["1", "跟敲理解", "跟着教程写，但每写一段先猜它要做什么、输出是什么，再运行验证。猜错的地方，就是没真懂的地方。", "先预测，再运行"],
+          ["2", "关掉重写", "关掉视频和原代码，只看需求，从空白文件重新实现。卡住超过 20 分钟，才看一个提示，不抄完整答案。", "空白文件见真章"],
+          ["3", "改变需求", "给原功能加一个变化：参数校验、异常处理、保存到数据库……能改出来，才说明开始掌握。", "能变通，才算会"],
+        ] as const).map(([n, t, d, tag]) => (
+          <div key={n} className="card p-4">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--red)] font-round text-lg font-bold text-white">{n}</span>
+            <h3 className="mt-2 font-display text-xl">{t}</h3>
+            <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{d}</p>
+            <span className="chip mt-2.5">{tag}</span>
+          </div>
+        ))}
+      </div>
+
+      <SectionTitle title="企鹅的一天" sub="开工后每天 3–5 小时，固定五步，不跳步" />
+      <div className="card divide-y divide-[var(--border)]">
+        {([
+          ["30 分钟", "热身", "空白重写昨天", "不看昨天的代码，重写昨天的核心功能。写不出来的地方，就是今天要补的洞。"],
+          ["约 60 分钟", "输入", "只学今天需要的", "教程只挑对应章节看，控制在一小时内。看代码前先猜作用和输出，再运行验证。"],
+          ["60–90 分钟", "主菜", "关掉教程独立实现", "只看需求，从空白文件写出来。这一段占的时间最长，因为它最重要。"],
+          ["45–60 分钟", "加练", "需求变式", "给刚写完的功能加一个变化：校验、异常、排序、持久化……证明不是只会复刻。"],
+          ["30–45 分钟", "收尾", "C++ 算法 + 复盘", "每天 1 道题，先写思路再写代码；最后记录「今天能独立写什么、卡在哪里」，整理成学习日志。"],
+        ] as const).map(([time, step, t, d]) => (
+          <div key={step} className="flex gap-3 p-4">
+            <span className="chip h-fit shrink-0" style={{ background: "var(--amber-soft)" }}>{time}</span>
+            <div>
+              <b>{step} · {t}</b>
+              <p className="text-sm leading-relaxed text-[var(--dim)]">{d}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className="mt-3 rounded-2xl bg-[var(--ice-soft)] px-4 py-3 text-sm font-bold">
+        卡住规则：先读报错、查文档；超过 20 分钟只求一个提示，不直接抄完整答案。
+      </p>
+
+      <SectionTitle title="里程碑墙" sub="十二周里五个要打勾的节点" />
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {([
+          ["12 月 28 日", "正式开工", "第一行代码：命令行版学习任务管理器，数据存进 JSON。"],
+          ["1 月 3 日", "第一次空白重建", "90 分钟在空白文件夹重建第一周的核心接口，列出薄弱点。"],
+          ["1 月 10 日", "两周验收", "AI 小应用能演示、代码上 GitHub、README 完整，C++ 约 12 道题。"],
+          ["第 7–9 周", "RAG 主项目", "知识库问答：上传文档、提问、带引用回答，练效果评估。"],
+          ["3 月 21 日", "简历与投递", "两个项目写进简历，开始投递 AI 应用开发相关实习。"],
+        ] as const).map(([when, t, d]) => (
+          <div key={t} className="card p-4">
+            <span className="text-[13px] font-extrabold text-[var(--red)]">{when}</span>
+            <h3 className="mt-1 font-display text-xl">{t}</h3>
+            <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{d}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ================= Projects ================= */
+function Projects() {
+  const [openQa, setOpenQa] = useState(0);
+  return (
+    <div className="pt-8">
+      <h1 className="font-display text-[34px]">项目孵化园</h1>
+      <p className="mt-1 max-w-2xl font-bold leading-relaxed text-[var(--dim)]">
+        不堆数量，只做能演示、能讲清原理的。每个项目都写清：为什么做、怎么实现、卡在哪里、学到了什么。
+      </p>
+
+      <div className="card mt-5 p-5">
+        <span className="chip" style={{ background: "var(--amber-soft)" }}>正在孵化中 · 12 月 28 日开工</span>
+        <h2 className="mt-2 font-display text-[26px]">AI 学习任务管理器</h2>
+        <p className="mt-1 leading-relaxed text-[var(--dim)]">
+          我的第一个 AI 小应用：把一个大目标交给大模型拆解成可执行的学习任务，再保存、查看、标记完成。从命令行工具一路长成 FastAPI 服务。
+        </p>
+        <div className="mt-2.5 flex flex-wrap gap-1.5">
+          {["Python", "FastAPI", "Pydantic", "大模型 API", "JSON 存储"].map((t) => <span key={t} className="chip">{t}</span>)}
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-2 font-extrabold">
+          {["输入学习目标", "AI 拆分任务", "保存到列表", "查看与完成"].map((s, i, arr) => (
+            <span key={s} className="flex items-center gap-2">
+              <span className="rounded-xl bg-[var(--ice-soft)] px-3 py-1.5 text-sm">{s}</span>
+              {i < arr.length - 1 && <span className="text-[var(--red)]">→</span>}
+            </span>
+          ))}
+        </div>
+        <h3 className="mt-5 font-display text-xl">这个项目打算怎么做？</h3>
+        <div className="mt-2 space-y-2 leading-relaxed text-[var(--dim)]">
+          <p><b className="text-[var(--text)]">为什么做：</b>把第一周学的函数、类、HTTP、FastAPI 和大模型 API 串成一条完整数据流，而不是散装练习。</p>
+          <p><b className="text-[var(--text)]">怎么实现：</b>先写命令行版（任务增删查、JSON 持久化），再重构为类，最后改造成 FastAPI 接口并接入大模型拆任务。</p>
+          <p><b className="text-[var(--text)]">验收标准：</b>能现场演示完整流程；能讲清前端请求如何到达后端、后端如何调用模型 API；周日用 90 分钟空白重建核心版。</p>
+        </div>
+        <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer"
+          aria-label="在新窗口打开 zoyare 的 GitHub 主页"
+          className="btn-ghost mt-4 active:scale-95">GitHub · @zoyare ↗</a>
+      </div>
+
+      <div className="mt-3 grid gap-3 sm:grid-cols-3">
+        <div className="card p-4">
+          <span className="chip">计划中 · 第 7–9 周</span>
+          <h3 className="mt-2 font-display text-xl">RAG 知识库问答</h3>
+          <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+            12 周的主项目：上传文档、提问、返回答案并附引用来源。重点练文档切分、向量检索和减少幻觉——AI 应用开发岗最常问的那一套。
+          </p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {["Embedding", "向量数据库", "检索与重排"].map((t) => <span key={t} className="chip">{t}</span>)}
+          </div>
+          <p className="mt-2 text-sm font-bold">目标：能回答「为什么切分文档、为什么用向量检索」</p>
+        </div>
+        <div className="card p-4">
+          <span className="chip">待整理</span>
+          <h3 className="mt-2 font-display text-xl">课程项目</h3>
+          <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+            大学里做过的课程项目会整理到这里：补上背景、我负责的部分和技术选型，挑最能打的一个先放。
+          </p>
+          <p className="mt-2 text-sm font-bold">整理中 · 上线前补齐</p>
+        </div>
+        <div className="card p-4">
+          <span className="chip">第 10–11 周</span>
+          <h3 className="mt-2 font-display text-xl">Agent 小工具 + 部署上线</h3>
+          <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+            给主项目加上 Tool Calling 能力（查数据库 / 调外部 API），再用 Docker 部署，让别人按 README 就能把项目跑起来。
+          </p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {["Tool Calling", "Docker", "部署"].map((t) => <span key={t} className="chip">{t}</span>)}
+          </div>
+        </div>
+      </div>
+
+      <SectionTitle title="一只蛋的进化路线" sub="AI 学习任务管理器不一次做完——它随前两周的课程一天天长大，每一步都留一个能演示的版本。" />
+      <div className="card divide-y divide-[var(--border)]">
+        {([
+          ["12 月 28 日 · 第 1 天", "命令行小工具", "函数 + 列表/字典，任务增删查，JSON 保存，重启不丢。"],
+          ["12 月 29 日", "面向对象重构", "拆成 Task 与 TaskManager 两个类，加上异常处理和模块划分。"],
+          ["12 月 31 日", "变成 FastAPI 服务", "GET / POST / PATCH 接口，Pydantic 校验，不存在的任务返回 404。"],
+          ["1 月 2 日", "接入大模型", "POST /ai/plan：输入学习目标，AI 拆成任务并保存，失败有兜底。"],
+          ["1 月 5–6 日", "结构化输出与流式", "要求模型返回固定 JSON 并校验解析；加超时、耗时记录和流式返回。"],
+          ["1 月 7 日", "数据进 SQLite", "任务和 AI 拆分历史都落库，重启服务数据还在，能查某天的记录。"],
+          ["1 月 8 日", "演示页面", "最小 HTML 页面用 fetch 调自己的接口：输入目标、生成、标记完成。"],
+          ["1 月 9–10 日", "测试与验收", "pytest 覆盖核心接口，README 写全；空白重建 + 3 分钟讲清项目。"],
+        ] as const).map(([when, t, d]) => (
+          <div key={t} className="flex gap-3 p-4">
+            <span className="chip h-fit shrink-0">{when}</span>
+            <div><b>{t}</b><p className="text-sm leading-relaxed text-[var(--dim)]">{d}</p></div>
+          </div>
+        ))}
+      </div>
+
+      <SectionTitle title="面试追问预演" sub="项目做完之后，这些问题要能当场答上来——先把题目钉在这里" />
+      <div className="space-y-2.5">
+        {([
+          ["前端的请求是怎么到达后端、再调用到大模型的？",
+           "验收时要能画出整条链路：页面 fetch → FastAPI 路由 → 参数校验 → 业务逻辑 → 模型 API → 结构化解析 → 存入数据库 → 返回 JSON，并说清每一步失败时怎么处理。"],
+          ["模型返回的格式不稳定怎么办？",
+           "计划里的做法：Prompt 要求返回固定格式的任务列表（标题 + 预计分钟数），后端解析并校验，格式不对时重试或返回友好错误，绝不让脏数据进任务列表。"],
+          ["为什么 RAG 要切分文档？为什么用向量检索？",
+           "这是第 7–9 周主项目的核心题。做项目时要结合自己的切分策略和检索效果来答，并拿出测试问题与答错记录证明优化过程，而不是背概念。"],
+          ["这个项目你独立写了多少？",
+           "每个功能都过了「关掉教程空白重写 + 需求变式」，每周日还有 90 分钟空白重建。学习日志和 Git 提交记录就是证据，面试时可以直接打开看。"],
+        ] as const).map(([q, a], i) => (
+          <div key={q} className="card overflow-hidden">
+            <button type="button" aria-expanded={openQa === i}
+              onClick={() => setOpenQa(openQa === i ? -1 : i)}
+              className="flex w-full items-center justify-between gap-3 p-4 text-left font-extrabold">
+              {q}
+              <span className="text-[var(--red)]">{openQa === i ? "−" : "+"}</span>
+            </button>
+            {openQa === i && <p className="px-4 pb-4 leading-relaxed text-[var(--dim)]">{a}</p>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ================= Study log ================= */
+function StudyLog({ state }: { state: State }) {
+  const pet = state.pet;
+  const checked = useMemo(() => new Set(state.checkins), [state.checkins]);
+  const [tag, setTag] = useState("全部");
+  const [mode, setMode] = useState<"cards" | "timeline">("cards");
+  const [query, setQuery] = useState("");
+  const [editing, setEditing] = useState<number | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const queryClient = useQueryClient();
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["state"] });
+
+  const planDaysDone = state.checkins.filter((d) => d >= PLAN_START && d < addDaysStr(PLAN_START, PLAN_DAYS)).length;
+
+  // merge: real logs replace plan notes of same date
+  const logByDate = new Map(state.logs.map((l) => [l.date, l]));
+  const items = useMemo(() => {
+    const plan = PLAN_NOTES.filter((n) => !logByDate.has(n.date)).map((n) => ({
+      key: `plan-${n.date}`, date: n.date, label: n.label, title: n.title,
+      body: n.body, tags: n.tags, check: n.check, real: false, id: 0,
+    }));
+    const real = state.logs.map((l) => ({
+      key: `log-${l.id}`, date: l.date, label: dateLabel(l.date), title: l.title,
+      body: l.body, tags: l.tags.split(/[,，]/).map((s) => s.trim()).filter(Boolean),
+      check: l.checkText, real: true, id: l.id,
+    }));
+    return [...real, ...plan].sort((a, b) => (a.date < b.date ? -1 : 1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.logs]);
+
+  const filtered = items.filter((n) =>
+    (tag === "全部" || n.tags.includes(tag)) &&
+    (!query || `${n.title}${n.body}${n.label}${n.tags.join(" ")}`.toLowerCase().includes(query.toLowerCase())));
+
+  const deleteMut = useMutation({
+    mutationFn: (id: number) => api.deleteLog({ id }),
+    onSuccess: invalidate,
+    onError: () => {},
+  });
+
+  return (
+    <div className="pt-8">
+      <h1 className="font-display text-[34px]">学习日志</h1>
+      <p className="mt-1 max-w-2xl font-bold leading-relaxed text-[var(--dim)]">
+        每天一篇：知识点、独立任务、验收标准。打卡热力图在最上面——坚持了多少天，一眼能看到。
+      </p>
+
+      <div className="card mt-5 p-5">
+        <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
+          <h2 className="font-display text-[22px]">12 周打卡热力图</h2>
+          <span><b className="font-round text-xl">{planDaysDone} 天</b> <span className="text-sm font-bold text-[var(--dim)]">已坚持</span></span>
+          <span><b className="font-round text-xl">84 天</b> <span className="text-sm font-bold text-[var(--dim)]">计划周期</span></span>
+          <span><b className="font-round text-xl">6 + 1</b> <span className="text-sm font-bold text-[var(--dim)]">每周学习 + 复盘</span></span>
+          <span className="ml-auto text-sm font-bold text-[var(--dim)]">2026.12.28 — 2027.03.21</span>
+        </div>
+        <div className="mt-4 pb-1">
+          <div className="flex gap-1 sm:gap-1.5">
+            {Array.from({ length: 12 }, (_, w) => (
+              <div key={w} className="flex min-w-0 flex-1 flex-col gap-1 sm:gap-1.5">
+                {Array.from({ length: 7 }, (_, d) => {
+                  const date = addDaysStr(PLAN_START, w * 7 + d);
+                  const done = checked.has(date);
+                  const missed = !done && date < pet.today;
+                  const rest = d === 6;
+                  return (
+                    <div key={date}
+                      title={`${dateLabel(date)}${done ? " · 已打卡 ✓" : missed ? " · 没打卡，企鹅生气了" : rest ? " · 复盘日" : " · 待打卡"}`}
+                      className="flex aspect-square items-center justify-center rounded-[5px] text-[10px] font-bold sm:rounded-[7px] sm:text-[11px]"
+                      style={{
+                        background: done ? "var(--green)" : missed ? "var(--red-soft)" : rest ? "var(--ice-soft)" : "var(--surface2)",
+                        color: done ? "#fff" : missed ? "var(--red)" : "var(--dim)",
+                        outline: date === pet.today ? "2px solid var(--red)" : undefined,
+                      }}>
+                      {done ? "✓" : missed ? "✕" : ""}
+                    </div>
+                  );
+                })}
+                <span className="text-center text-[9px] font-extrabold text-[var(--dim)] sm:text-[11px]">W{w + 1}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[13px] font-bold text-[var(--dim)]">
+          <span><i className="mr-1 inline-block h-3 w-3 rounded bg-[var(--surface2)] align-[-2px]" />待打卡</span>
+          <span><i className="mr-1 inline-block h-3 w-3 rounded bg-[var(--green)] align-[-2px]" />已完成</span>
+          <span><i className="mr-1 inline-block h-3 w-3 rounded bg-[var(--red-soft)] align-[-2px]" />没打卡（企鹅生气）</span>
+          <span><i className="mr-1 inline-block h-3 w-3 rounded bg-[var(--ice-soft)] align-[-2px]" />周日复盘 / 休息</span>
+        </div>
+      </div>
+
+      <div className="mt-6 flex flex-wrap items-center gap-2">
+        {["全部", "Python", "FastAPI", "AI", "C++ 算法", "复盘"].map((t) => (
+          <button key={t} type="button" aria-pressed={tag === t} onClick={() => setTag(t)}
+            className={`rounded-full px-3.5 py-1.5 text-sm font-extrabold ${tag === t ? "bg-[var(--red)] text-white" : "bg-[var(--surface)] text-[var(--dim)] border-[1.5px] border-[var(--border)]"}`}>
+            {t}
+          </button>
+        ))}
+        <input aria-label="搜索学习日志" value={query} onChange={(e) => setQuery(e.target.value)}
+          placeholder="搜索笔记…"
+          className="min-w-[130px] flex-1 rounded-full border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 outline-none focus:border-[var(--red)] sm:max-w-[220px]" />
+        <div className="ml-auto flex rounded-full border-[1.5px] border-[var(--border)] bg-[var(--surface)] p-0.5">
+          {([["cards", "卡片"], ["timeline", "时间线"]] as const).map(([m, l]) => (
+            <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}
+              className={`rounded-full px-3.5 py-1 text-sm font-extrabold ${mode === m ? "bg-[var(--navy)] text-white" : "text-[var(--dim)]"}`}>
+              {l}
+            </button>
+          ))}
+        </div>
+        {state.isOwner && (
+          <button type="button" className="btn-red !px-4 !py-2 text-sm"
+            onClick={() => { setEditing(null); setShowForm((s) => !s); }}>
+            {showForm ? "收起" : "＋ 写日志"}
+          </button>
+        )}
+      </div>
+
+      {showForm && (
+        <LogForm
+          key={editing ?? "new"}
+          initial={editing ? state.logs.find((l) => l.id === editing) : undefined}
+          today={pet.today}
+          onDone={() => { setShowForm(false); setEditing(null); invalidate(); }}
+        />
+      )}
+
+      <p className="mt-4 font-bold leading-relaxed text-[var(--dim)]">
+        下面是<b className="text-[var(--text)]">前两周的计划</b>（12 月 28 日开工，共 14 天）——每天学完，对应卡片就会换成当天的真实笔记，附验收结果。
+      </p>
+
+      {filtered.length === 0 ? (
+        <div className="card mt-3 p-6 text-center font-bold text-[var(--dim)]">
+          没找到匹配的笔记——换个关键词，或者开工后慢慢填。
+        </div>
+      ) : mode === "cards" ? (
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          {filtered.map((n) => (
+            <NoteCard key={n.key} n={n}
+              onEdit={n.real && state.isOwner ? () => { setEditing(n.id); setShowForm(true); } : undefined}
+              onDelete={n.real && state.isOwner ? () => deleteMut.mutate(n.id) : undefined} />
+          ))}
+        </div>
+      ) : (
+        <div className="relative mt-3 space-y-3 border-l-[3px] border-[var(--ice)] pl-5">
+          {filtered.map((n) => (
+            <div key={n.key} className="relative">
+              <span className="absolute -left-[29px] top-5 h-3.5 w-3.5 rounded-full border-[3px] border-[var(--bg)] bg-[var(--red)]" aria-hidden />
+              <NoteCard n={n}
+                onEdit={n.real && state.isOwner ? () => { setEditing(n.id); setShowForm(true); } : undefined}
+                onDelete={n.real && state.isOwner ? () => deleteMut.mutate(n.id) : undefined} />
+            </div>
+          ))}
+        </div>
+      )}
+
+      <SectionTitle title="每篇笔记长什么样" sub="固定四块，写完才算打卡" />
+      <div className="card p-5">
+        <h3 className="font-display text-xl">企鹅笔记模板</h3>
+        <p className="mt-1 leading-relaxed text-[var(--dim)]">
+          不抄教程目录，只记自己真正过了一遍的东西。四个问题答不上来，说明今天还没学会。
+        </p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          {([
+            ["今日知识点", "用自己的话写，不超过五条。写不出来 = 没懂。"],
+            ["独立任务与变式", "今天空白写出了什么，变式改了哪里，代码链接附上。"],
+            ["易错点与卡点", "报错长什么样、怎么定位的、下次怎么避免。"],
+            ["自测问题", "给明天的自己留一道题：空白重写时先答它。"],
+          ] as const).map(([t, d]) => (
+            <div key={t} className="rounded-2xl bg-[var(--surface2)] p-3.5">
+              <b>{t}</b>
+              <p className="text-sm leading-relaxed text-[var(--dim)]">{d}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <SectionTitle title="企鹅书架" sub="正在用的学习资源——教程当字典，不从头刷到尾" />
+      <div className="grid gap-3 sm:grid-cols-2">
+        {RESOURCES.map((r) => (
+          <a key={r.title} href={r.url} target="_blank" rel="noreferrer" className="card block p-4">
+            <span className="chip">{r.kind}</span>
+            <h3 className="mt-2 font-extrabold leading-snug">{r.title} <span className="text-[var(--red)]">↗</span></h3>
+            <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{r.desc}</p>
+          </a>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+interface NoteItem {
+  key: string; date: string; label: string; title: string;
+  body: string; tags: string[]; check: string; real: boolean; id: number;
+}
+function NoteCard({ n, onEdit, onDelete }: { n: NoteItem; onEdit?: () => void; onDelete?: () => void }) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  return (
+    <article className="card p-4">
+      <div className="flex items-center gap-2">
+        <span className="text-[13px] font-extrabold text-[var(--red)]">{n.label}</span>
+        {n.real
+          ? <span className="chip" style={{ background: "var(--green-soft)" }}>真实笔记</span>
+          : <span className="chip">计划</span>}
+        {onEdit && (
+          <span className="ml-auto flex gap-1">
+            <button type="button" onClick={onEdit} aria-label={`编辑日志 ${n.title}`}
+              className="rounded-full bg-[var(--surface2)] px-2.5 py-1 text-[12px] font-extrabold text-[var(--dim)]">编辑</button>
+            {confirmDelete ? (
+              <button type="button" onClick={onDelete} aria-label={`确认删除日志 ${n.title}`}
+                className="rounded-full bg-[var(--red)] px-2.5 py-1 text-[12px] font-extrabold text-white">确认删除</button>
+            ) : (
+              <button type="button" onClick={() => setConfirmDelete(true)} aria-label={`删除日志 ${n.title}`}
+                className="rounded-full bg-[var(--surface2)] px-2.5 py-1 text-[12px] font-extrabold text-[var(--dim)]">删除</button>
+            )}
+          </span>
+        )}
+      </div>
+      <h3 className="mt-1.5 font-display text-[20px] leading-snug">{n.title}</h3>
+      {n.body && <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-[var(--dim)]">{n.body}</p>}
+      {n.check && (
+        <p className="mt-2 rounded-xl bg-[var(--green-soft)] px-3 py-2 text-sm font-bold">
+          <b>验收：</b>{n.check}
+        </p>
+      )}
+      {n.tags.length > 0 && (
+        <div className="mt-2.5 flex flex-wrap gap-1.5">
+          {n.tags.map((t) => <span key={t} className="chip">{t}</span>)}
+        </div>
+      )}
+    </article>
+  );
+}
+
+function LogForm({ initial, today, onDone }: {
+  initial?: State["logs"][number];
+  today: string;
+  onDone: () => void;
+}) {
+  const [date, setDate] = useState(initial?.date ?? today);
+  const [title, setTitle] = useState(initial?.title ?? "");
+  const [body, setBody] = useState(initial?.body ?? "");
+  const [tags, setTags] = useState(initial?.tags ?? "");
+  const [checkText, setCheckText] = useState(initial?.checkText ?? "");
+  const [error, setError] = useState("");
+
+  const saveMut = useMutation({
+    mutationFn: async () => {
+      const payload = { date, title: title.trim(), body, tags, checkText };
+      if (initial) return api.updateLog({ id: initial.id, ...payload });
+      return api.addLog(payload);
+    },
+    onSuccess: onDone,
+    onError: () => setError("保存失败了，再试一次。"),
+  });
+
+  const inputCls = "w-full rounded-xl border-[1.5px] border-[var(--border)] bg-[var(--surface2)] px-3 py-2 outline-none focus:border-[var(--red)]";
+  return (
+    <form
+      className="card mt-3 space-y-3 p-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!title.trim()) { setError("先写个标题吧。"); return; }
+        setError("");
+        saveMut.mutate();
+      }}
+    >
+      <h3 className="font-display text-xl">{initial ? "编辑学习日志" : "写一篇学习日志"}</h3>
+      <div className="grid gap-3 sm:grid-cols-[170px_1fr]">
+        <label className="block">
+          <span className="mb-1 block text-sm font-extrabold">日期</span>
+          <input type="date" aria-label="日志日期" value={date} required
+            onChange={(e) => setDate(e.target.value)} className={inputCls} />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-sm font-extrabold">标题</span>
+          <input {...FIELDS.addLog.title} aria-label="日志标题" value={title}
+            placeholder="今天学了什么" onChange={(e) => setTitle(e.target.value)} className={inputCls} />
+        </label>
+      </div>
+      <label className="block">
+        <span className="mb-1 block text-sm font-extrabold">正文（知识点 / 独立任务与变式 / 易错点 / 自测问题）</span>
+        <textarea {...FIELDS.addLog.body} aria-label="日志正文" value={body} rows={5}
+          onChange={(e) => setBody(e.target.value)} className={inputCls} />
+      </label>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block">
+          <span className="mb-1 block text-sm font-extrabold">标签（逗号分隔）</span>
+          <input {...FIELDS.addLog.tags} aria-label="日志标签" value={tags} placeholder="Python, FastAPI"
+            onChange={(e) => setTags(e.target.value)} className={inputCls} />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-sm font-extrabold">验收标准</span>
+          <input {...FIELDS.addLog.checkText} aria-label="验收标准" value={checkText}
+            onChange={(e) => setCheckText(e.target.value)} className={inputCls} />
+        </label>
+      </div>
+      {error && <p role="alert" className="font-bold text-[var(--red)]">{error}</p>}
+      <button type="submit" disabled={saveMut.isPending} className="btn-red disabled:opacity-50">
+        {saveMut.isPending ? "保存中…" : "保存到云端"}
+      </button>
+    </form>
+  );
+}
+
+/* ================= About ================= */
+function About() {
+  const [openQa, setOpenQa] = useState(0);
+  return (
+    <div className="pt-8">
+      <h1 className="font-display text-[34px]">关于我</h1>
+      <p className="mt-1 max-w-2xl font-bold leading-relaxed text-[var(--dim)]">
+        一只企鹅、一个方向、十二周。技能不夸大：会什么、正在学什么、打算学什么，分开写。
+      </p>
+
+      <div className="mt-5 grid gap-3 lg:grid-cols-[1.2fr_.8fr]">
+        <div className="card p-5">
+          <div className="flex items-center gap-4">
+            <img src={penguinMain.src} alt="小企鹅形象" className="h-24 w-24 shrink-0 object-contain" />
+            <h2 className="font-display text-[26px]">你好，我是 zoyare</h2>
+          </div>
+          <div className="mt-3 space-y-2.5 leading-relaxed text-[var(--dim)]">
+            <p>大四学生，做过课程项目，现在把方向定在 <b className="text-[var(--text)]">Python + AI 应用开发</b>，正在为实习做准备。</p>
+            <p>我给自己排了 12 周计划：每天 3–5 小时，项目实践占一半。最大的敌人是「跟着教程敲完、独立却写不出来」，所以我的练习方式是 <b className="text-[var(--text)]">空白重写 + 需求变式</b>，这个网站的学习日志就是证据链。</p>
+            <p>目标很具体：做出两个能演示的项目（AI 小应用 + RAG 主项目），能用 3 分钟讲清、10 分钟接住追问，然后投递 AI 应用开发 / Python 开发相关实习。</p>
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-2.5">
+            {([
+              ["当前状态", "大四 · 准备实习"],
+              ["主攻方向", "Python + AI 应用开发"],
+              ["每日投入", "3–5 小时 · 每周 6 天"],
+              ["并行练习", "C++ 算法 · 每天 1 道"],
+            ] as const).map(([k, v]) => (
+              <div key={k} className="rounded-2xl bg-[var(--surface2)] px-3.5 py-2.5">
+                <div className="text-[12px] font-extrabold text-[var(--dim)]">{k}</div>
+                <div className="font-extrabold">{v}</div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-4 rounded-2xl bg-[var(--ice-soft)] px-4 py-3 leading-relaxed">
+            <b>给面试官的 30 秒版本</b>
+            <p className="mt-1 text-[var(--dim)]">
+              「我是 zoyare，大四在读，方向是 Python + AI 应用开发。正在用 12 周系统补齐 FastAPI、数据库和 RAG，每周产出一个可检查的结果，学习过程全部公开在这个网站上。」
+            </p>
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <div className="card overflow-hidden">
+            <div className="bg-[var(--red)] px-5 py-4 text-white">
+              <div className="text-[12px] font-extrabold opacity-85">生活小角落</div>
+              <h3 className="font-display text-[24px]">河南队球迷</h3>
+              <p className="text-sm font-bold opacity-90">代码之外看足球。看台上的红色，是比赛日最亮的颜色。</p>
+            </div>
+            <div className="flex items-center justify-between px-5 py-3 font-extrabold">
+              <span>⚽ 河南队，加油！</span>
+              <span className="text-sm text-[var(--dim)]">先写完算法题再看球</span>
+            </div>
+          </div>
+          <div className="card p-5">
+            <h3 className="font-display text-[22px]">联系我</h3>
+            <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">实习机会、项目交流，或者单纯想聊聊企鹅，都欢迎。</p>
+            <div className="mt-3">
+              <ContactButtons />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <SectionTitle title="技能树" sub="三档分开，不夸大——点会随学习进度往右移" />
+      <div className="grid gap-3 sm:grid-cols-3">
+        {([
+          ["已有基础", "课程项目里用过，能独立写小东西", "var(--green)",
+           ["Python 基础语法", "课程项目开发经验", "Git / GitHub 基本使用", "C++ 基础与算法练习"]],
+          ["正在攻克", "第 1–4 周的主战场", "var(--amber)",
+           ["FastAPI 接口开发", "大模型 API 与 Prompt", "HTTP / REST / JSON", "SQL 与数据库设计"]],
+          ["接下来", "第 5 周之后，按计划解锁", "var(--ice)",
+           ["RAG / 向量检索", "Embedding 与 Transformer 直觉", "Agent / Tool Calling", "Docker 与部署"]],
+        ] as const).map(([t, d, color, skills]) => (
+          <div key={t} className="card p-4">
+            <h3 className="font-display text-xl">{t}</h3>
+            <p className="text-sm font-bold text-[var(--dim)]">{d}</p>
+            <ul className="mt-3 space-y-2.5">
+              {skills.map((s) => (
+                <li key={s} className="flex items-center gap-2 font-bold">
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden />
+                  {s}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+
+      <SectionTitle title="企鹅守则" sub="四条自己定的规矩，贴在冰屋墙上" />
+      <div className="grid gap-3 sm:grid-cols-2">
+        {([
+          ["1", "教程当字典，不当电视剧", "只看当天需要的章节，控制在 60 分钟内。看完立刻关掉，剩下的时间全部自己写。"],
+          ["2", "卡住 20 分钟，只求一个提示", "先读报错、查官方文档。实在过不去也要的是提示而不是答案——抄完的题等于没做。"],
+          ["3", "每周日空白重建", "90 分钟在空白文件夹重建本周核心功能。重建不出来的部分，就是下周的补习清单。"],
+          ["4", "过程全部公开", "学习日志、打卡热力图、项目进化路线都放在这个网站上。坚持本身就是作品的一部分。"],
+        ] as const).map(([n, t, d]) => (
+          <div key={n} className="card flex gap-3 p-4">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--red)] font-round text-lg font-bold text-white">{n}</span>
+            <div>
+              <h3 className="font-display text-lg">{t}</h3>
+              <p className="text-sm leading-relaxed text-[var(--dim)]">{d}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <SectionTitle title="工具箱" sub="现在在用的，和计划解锁的" />
+      <div className="card p-5">
+        <h3 className="font-display text-xl">企鹅的装备栏</h3>
+        <p className="mt-1 text-sm font-bold text-[var(--dim)]">不追新工具，每个工具都要在项目里真正用上才算入列。</p>
+        <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          {([
+            ["Python", "主力语言"], ["FastAPI", "接口开发 · 第 1 周"],
+            ["Git / GitHub", "版本管理与展示"], ["SQLite", "数据持久化 · 第 2 周"],
+            ["pytest", "接口测试 · 第 2 周"], ["C++", "每日算法题"],
+            ["向量数据库", "计划 · 第 7–9 周"], ["Docker", "计划 · 第 10–11 周"],
+          ] as const).map(([t, d]) => (
+            <div key={t} className="rounded-2xl bg-[var(--surface2)] px-3.5 py-3 text-center">
+              <div className="font-round font-bold">{t}</div>
+              <div className="text-[12px] font-bold text-[var(--dim)]">{d}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <SectionTitle title="可能会被问到的" sub="先自己回答一遍，免得面试时现想" />
+      <div className="space-y-2.5">
+        {([
+          ["为什么选 Python + AI 应用开发？",
+           "大四做过课程项目之后，我把方向收窄到这一条：用 Python 把大模型能力做成能用的产品。它同时要求后端工程能力（接口、数据库、部署）和 AI 理解（Prompt、RAG、Agent），12 周计划就是按这个组合排的。"],
+          ["为什么把学习过程公开在网站上？",
+           "两个原因。一是逼自己：热力图空一天，所有人都看得见。二是给面试官证据：项目怎么一步步长出来的、卡在哪里、怎么解决的，比简历上的一行字可信。"],
+          ["现在能独立写什么？",
+           "诚实版：Python 基础和课程项目经验是已有的；FastAPI、大模型 API 是正在攻克的，开工第一周的目标就是空白写出任务接口并接入 AI 拆分。进度以学习日志为准，不提前吹。"],
+          ["除了代码还喜欢什么？",
+           "足球，河南队球迷。比赛日如果和学习计划撞了——先把当天的算法题写完再看球。"],
+        ] as const).map(([q, a], i) => (
+          <div key={q} className="card overflow-hidden">
+            <button type="button" aria-expanded={openQa === i}
+              onClick={() => setOpenQa(openQa === i ? -1 : i)}
+              className="flex w-full items-center justify-between gap-3 p-4 text-left font-extrabold">
+              {q}
+              <span className="text-[var(--red)]">{openQa === i ? "−" : "+"}</span>
+            </button>
+            {openQa === i && <p className="px-4 pb-4 leading-relaxed text-[var(--dim)]">{a}</p>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
