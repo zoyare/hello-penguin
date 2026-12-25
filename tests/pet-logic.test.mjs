@@ -3,7 +3,8 @@
 import assert from "node:assert";
 import { readFileSync } from "node:fs";
 import {
-  applyCheckin, applyFeed, applyPlay, classifyChat, localReply, migrateOldStore,
+  applyCheckin, applyFeed, applyPlay, applyQuizReward, classifyChat, judgeQuiz,
+  localReply, makeQuiz, migrateOldStore,
   optimisticCheckin, optimisticFeed, optimisticFocusComplete, optimisticPlay,
   optimisticRenamePet, optimisticSetReminder, optimisticSleepToggle, stateFromStore,
   thinkingText,
@@ -240,6 +241,32 @@ await test("本地问答能读学习日志：出生与笔记查询", async () =>
   const hit = localReply("笔记里 Python 函数记了什么", pet, [], logs);
   assert.match(hit, /空白重写/);
   assert.match(localReply("你什么时候出生的？", pet, [], []), /还没写进学习日志/);
+});
+
+await test("复习自测：基于日志出题判题，奖励每日上限3次防刷幂等", async () => {
+  const logs = [
+    { id: 1, date: "2026-12-28", title: "Python 函数与 JSON", body: "空白重写任务管理器，字典存取与 json 序列化", tags: "Python,JSON", checkText: "能独立写出增删改查" },
+  ];
+  const q = makeQuiz(logs, 12345);
+  assert.ok(q && q.question.includes("Python"), "基于日志出题");
+  assert.equal(makeQuiz([], 1), null, "无日志不出题");
+  assert.equal(judgeQuiz("Python 函数和 JSON 序列化", q).correct, true, "命中关键词判对");
+  assert.equal(judgeQuiz("不知道", q).correct, false, "无关答案判错");
+  assert.equal(judgeQuiz("", q).correct, false, "空答案判错");
+  const s = seedStore({ coins: 22 });
+  assert.equal(applyQuizReward(s, "a1", false).rewardCoins, 0, "答错不发奖");
+  assert.equal(s.pet.coins, 22);
+  const r1 = applyQuizReward(s, "a1", true);
+  assert.equal(r1.rewarded, true); assert.equal(s.pet.coins, 27, "答对+5");
+  const dup = applyQuizReward(s, "a1", true);
+  assert.equal(dup.duplicate, true); assert.equal(s.pet.coins, 27, "同 attemptId 不重复发");
+  applyQuizReward(s, "a2", true); applyQuizReward(s, "a3", true);
+  assert.equal(s.pet.coins, 37, "每日3次共+15");
+  const over = applyQuizReward(s, "a4", true);
+  assert.equal(over.rewarded, false); assert.equal(s.pet.coins, 37, "超上限不发奖防刷");
+  const pet = readFileSync(new URL("../app/components/Pet.tsx", import.meta.url), "utf8");
+  assert.match(pet, /考考我/, "聊天有考考我入口");
+  assert.match(pet, /quizReward/, "答对调用服务端发奖");
 });
 
 console.log(`\n全部 ${passed} 项测试通过`);

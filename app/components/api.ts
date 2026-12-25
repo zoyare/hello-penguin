@@ -2,7 +2,7 @@
 // 读状态公开；写操作需主人 Cookie（PIN 解锁后 90 天记住设备）。
 // 浏览器不再直写 Supabase，也拿不到任何服务端密钥。
 import {
-  FOODS, PLAYS, classifyChat, localReply, optimisticCheckin, optimisticFeed, thinkingText,
+  FOODS, PLAYS, classifyChat, judgeQuiz, localReply, makeQuiz, optimisticCheckin, optimisticFeed, thinkingText,
   optimisticFocusComplete, optimisticPlay, optimisticRenamePet,
   optimisticSetReminder, optimisticSleepToggle,
   type ActionResult, type ChatRow, type FoodKey, type PlayKey, type State,
@@ -11,8 +11,9 @@ import {
 export {
   FOODS, PLAYS, optimisticCheckin, optimisticFeed, optimisticFocusComplete,
   optimisticPlay, optimisticRenamePet, optimisticSetReminder, optimisticSleepToggle,
-  thinkingText,
+  thinkingText, judgeQuiz, makeQuiz,
 };
+export type { QuizQuestion, QuizRewardResult } from "../lib/pet-core";
 export type { ActionResult, ChatRow, FoodKey, PlayKey, State };
 export type { PetView } from "../lib/pet-core";
 
@@ -84,6 +85,8 @@ export const api = {
   setReminder: (args: { time: string }) => action<ActionResult>("setReminder", args),
   markReminded: (_args: Record<string, never>) => action<{ ok: boolean }>("markReminded"),
   focusComplete: (args: { minutes: number }) => action<ActionResult>("focusComplete", args),
+  quizReward: (args: { attemptId: string; correct: boolean }) =>
+    action<import("../lib/pet-core").QuizRewardResult>("quizReward", args),
   addLog: (args: { date: string; title: string; body: string; tags: string; checkText: string }) =>
     action<{ id: number }>("addLog", args),
   updateLog: (args: { id: number; date: string; title: string; body: string; tags: string; checkText: string }) =>

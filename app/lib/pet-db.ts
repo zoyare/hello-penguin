@@ -6,7 +6,7 @@
 import {
   appendChatMessages, applyAddLog, applyCheckin, applyDeleteLog, applyFeed,
   applyFocusComplete, applyMarkReminded, applyPlay, applyRenamePet,
-  applySetReminder, applySleepToggle, applyUpdateLog, classifyChat,
+  applyQuizReward, applySetReminder, applySleepToggle, applyUpdateLog, classifyChat,
   defaultStore, inventoryText, localReply, normalizeStore, refreshStore,
   stateFromStore, toView,
   type ActionResult, type ChatRow, type FoodKey, type LogRow, type PlayKey,
@@ -477,7 +477,20 @@ export function validateImportStore(raw: unknown): Store {
   if (logs.length && nextLogId <= Math.max(...logIds)) throw badRequest("导入数据 nextLogId 不合法。");
   if (chat.length && nextChatId <= Math.max(...chatIds)) throw badRequest("导入数据 nextChatId 不合法。");
 
-  return { pet, checkins: checkins as string[], logs, chat, nextLogId, nextChatId };
+  // 复习自测防刷记录随导入保留（缺失/非法则丢弃，不阻断迁移）
+  let quiz: Store["quiz"];
+  if (s.quiz && typeof s.quiz === "object") {
+    const q = asRecord(s.quiz);
+    if (typeof q.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(q.date)
+      && Number.isInteger(q.rewarded) && (q.rewarded as number) >= 0 && (q.rewarded as number) <= 3
+      && Array.isArray(q.attemptIds)) {
+      quiz = {
+        date: q.date, rewarded: q.rewarded as number,
+        attemptIds: q.attemptIds.filter((x): x is string => typeof x === "string").slice(-50),
+      };
+    }
+  }
+  return { pet, checkins: checkins as string[], logs, chat, nextLogId, nextChatId, quiz };
 }
 
 export interface ImportResult {
@@ -729,6 +742,13 @@ export async function executePetAction(
       const minutes = Number(args.minutes);
       if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 600) throw badRequest("专注分钟不正确。");
       return transact((store) => ({ result: applyFocusComplete(store, minutes) }));
+    }
+    case "quizReward": {
+      // 复习自测奖励：主人 Cookie/同步密钥（action 路由已鉴权，访客 401），
+      // 服务端每日上限 3 次、每次 +5 金币、attemptId 幂等防刷。
+      const attemptId = strArg(args, "attemptId", 100);
+      if (!attemptId) throw badRequest("attemptId 不能为空。");
+      return transact((store) => ({ result: applyQuizReward(store, attemptId, args.correct === true) }));
     }
     case "addLog": {
       const payload = {

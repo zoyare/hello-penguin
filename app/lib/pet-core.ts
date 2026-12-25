@@ -3,6 +3,8 @@
 
 const PLAN_START = "2026-12-28";
 const PLAN_DAYS = 84;
+export const QUIZ_DAILY_CAP = 3;
+export const QUIZ_REWARD_COINS = 5;
 
 export const FOODS = {
   fish: { emoji: "🐟", name: "小鱼干", price: 8, hunger: 22, mood: 4, energy: 0, tag: "最爱",
@@ -67,6 +69,8 @@ export interface Store {
   nextLogId: number; nextChatId: number;
   /** 一次性数据迁移幂等标记（importStore 写入，普通操作不改）。 */
   _migration?: { id: string; at: string };
+  /** 复习自测奖励防刷：当日已领次数 + 已发奖 attemptId（幂等）。 */
+  quiz?: { date: string; rewarded: number; attemptIds: string[] };
 }
 
 export interface PetView {
@@ -77,6 +81,7 @@ export interface PetView {
   reminder: string; angry: boolean; angryDays: number;
   checkedToday: boolean; streak: number; totalCheckins: number;
   today: string; planDayIndex: number;
+  quizRewardedToday: number; quizRewardCap: number;
 }
 export interface PetConfigStatus {
   writeConfigured: boolean;
@@ -211,6 +216,7 @@ export function toView(pet: PetRow, dates: string[]): PetView {
     totalCheckins: dates.length,
     today,
     planDayIndex: dayDiff(today, PLAN_START),
+    quizRewardedToday: 0, quizRewardCap: QUIZ_DAILY_CAP,
   };
 }
 export function refreshStore(s: Store): { s: Store; pet: PetRow; dates: string[]; view: PetView } {
@@ -228,6 +234,7 @@ export function normalizeStore(raw: unknown): Store {
 }
 export function stateFromStore(s: Store, isOwner: boolean, config?: PetConfigStatus): State {
   const { view } = refreshStore(s);
+  view.quizRewardedToday = s.quiz?.date === view.today ? s.quiz.rewarded : 0;
   const logs = [...s.logs].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
   // 隐私：聊天记录只给主人（Cookie/同步密钥）；访客只看宠物状态与学习日志。
   return { pet: view, checkins: s.checkins, logs, chat: isOwner ? s.chat.slice(-50) : [], isOwner, config };
@@ -508,6 +515,76 @@ export function applyFocusComplete(s: Store, minutes: number): ActionResult {
     message: rest ? "休息结束啦，继续加油！" : "专注完成！这一段学得很扎实。起来活动一下，喝口水；今天任务全部学完后打卡，就能领 30 金币 + 1 份随机食物喂我。",
     say: rest ? "休息结束，继续加油" : "专注完成！学完记得打卡领金币和食物",
     pet: toView(pet, dates), leveled,
+  };
+}
+/* ---------- 复习自测：基于学习日志出题、判题、奖励防刷 ---------- */
+export interface QuizQuestion {
+  attemptId: string; question: string; keywords: string[];
+  logTitle: string; logDate: string; explanation: string;
+}
+function quizKeywords(log: LogRow): string[] {
+  const raw = `${log.title} ${log.tags.replace(/[,，]/g, " ")} ${log.body}`;
+  const words = raw.match(/[A-Za-z][A-Za-z0-9+#.-]{1,}|[\u4e00-\u9fa5]{2,6}/g) ?? [];
+  const stop = new Set(["学习", "日志", "今天", "完成", "任务", "自己", "一个", "这个", "可以", "没有", "什么"]);
+  return [...new Set(words.map((w) => w.trim()).filter((w) => w.length >= 2 && !stop.has(w)))].slice(0, 12);
+}
+export function makeQuiz(logs: LogRow[], seed = Date.now()): QuizQuestion | null {
+  const pool = logs.filter((l) => l.title.trim());
+  if (!pool.length) return null;
+  const log = pool[Math.abs(seed) % pool.length];
+  const keywords = quizKeywords(log);
+  const kind = Math.abs(seed >> 3) % 3;
+  const question = kind === 0
+    ? `考考你 🐧 你在 ${log.date}《${log.title}》里记的要点是什么？用自己的话说说，提到关键词就算过。`
+    : kind === 1
+      ? `考考你 🐧 《${log.title}》是哪天写的？那天主要学了什么？`
+      : `考考你 🐧 不看笔记说说：${log.date}《${log.title}》的验收/结论是什么？`;
+  return {
+    attemptId: `quiz-${seed}-${log.id}`,
+    question, keywords: kind === 1 ? [log.date, ...keywords] : keywords,
+    logTitle: log.title, logDate: log.date,
+    explanation: `${log.date}《${log.title}》：${log.body.slice(0, 200) || log.checkText || "（正文为空）"}${log.checkText ? ` 验收：${log.checkText}` : ""}`,
+  };
+}
+export function judgeQuiz(answer: string, quiz: QuizQuestion): { correct: boolean; hits: string[] } {
+  const a = answer.trim().toLowerCase();
+  if (a.length < 2) return { correct: false, hits: [] };
+  const hits = quiz.keywords.filter((k) => a.includes(k.toLowerCase()));
+  const need = quiz.keywords.length <= 2 ? 1 : 2;
+  return { correct: hits.length >= need, hits };
+}
+export interface QuizRewardResult extends ActionResult {
+  rewarded: boolean; rewardCoins: number; rewardedToday: number; cap: number; duplicate: boolean;
+}
+export function applyQuizReward(s: Store, attemptId: string, correct: boolean): QuizRewardResult {
+  const { pet, dates } = refreshStore(s);
+  const today = shanghaiNow().date;
+  if (!s.quiz || s.quiz.date !== today) s.quiz = { date: today, rewarded: 0, attemptIds: [] };
+  const view = () => {
+    const v = toView(pet, dates);
+    v.quizRewardedToday = s.quiz!.rewarded;
+    return v;
+  };
+  const base = { pet: view(), leveled: false, rewardCoins: 0, rewardedToday: s.quiz.rewarded, cap: QUIZ_DAILY_CAP, duplicate: false };
+  if (!correct) {
+    return { ...base, ok: false, rewarded: false, message: "这题没答对，不发金币。看看讲解，下一题加油！", say: "没答对，下一题加油" };
+  }
+  if (s.quiz.attemptIds.includes(attemptId)) {
+    return { ...base, ok: true, rewarded: false, duplicate: true, message: "这题的奖励已经领过啦，不重复发。", say: "奖励已经领过啦" };
+  }
+  if (s.quiz.rewarded >= QUIZ_DAILY_CAP) {
+    return { ...base, ok: true, rewarded: false, message: `答对啦！不过今天自测奖励已领满 ${QUIZ_DAILY_CAP} 次，明天再来领金币。`, say: "答对啦，今天奖励领满了" };
+  }
+  s.quiz.attemptIds = [...s.quiz.attemptIds, attemptId].slice(-50);
+  s.quiz.rewarded += 1;
+  pet.coins += QUIZ_REWARD_COINS;
+  pet.mood = clamp100(pet.mood + 5);
+  pet.lastTs = Date.now();
+  return {
+    ok: true, rewarded: true, rewardCoins: QUIZ_REWARD_COINS,
+    rewardedToday: s.quiz.rewarded, cap: QUIZ_DAILY_CAP, duplicate: false,
+    message: `答对啦！奖励 ${QUIZ_REWARD_COINS} 金币（今天自测已领 ${s.quiz.rewarded}/${QUIZ_DAILY_CAP}），现在共 ${pet.coins} 金币。`,
+    say: `答对啦，+${QUIZ_REWARD_COINS} 金币！`, pet: view(), leveled: false,
   };
 }
 export function applyAddLog(s: Store, args: Omit<LogRow, "id">): { id: number; log: LogRow } {

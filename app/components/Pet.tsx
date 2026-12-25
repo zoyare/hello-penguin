@@ -2,9 +2,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  api, optimisticCheckin, optimisticFeed, optimisticFocusComplete, optimisticPlay,
+  api, judgeQuiz, makeQuiz, optimisticCheckin, optimisticFeed, optimisticFocusComplete, optimisticPlay,
   optimisticRenamePet, optimisticSetReminder, optimisticSleepToggle, thinkingText,
-  PetApiClientError, type PlayKey, type State,
+  PetApiClientError, type PlayKey, type QuizQuestion, type State,
 } from "./api";
 
 const FIELDS: any = { renamePet: { name: {} }, chat: { text: {} } };
@@ -363,7 +363,7 @@ export function Pet({ state }: { state: State }) {
     // 直接把结果写进缓存，不再整份数据重拉，避免面板闪一下/卡顿
     queryClient.setQueryData<State>(["state"], (old) => old ? {
       ...old,
-      pet: r.pet,
+      pet: { ...r.pet, quizRewardedToday: Math.max(old.pet.quizRewardedToday, r.pet.quizRewardedToday) },
       checkins: kind === "checkin" && r.ok && !old.checkins.includes(r.pet.today)
         ? [...old.checkins, r.pet.today].sort() : old.checkins,
     } : old);
@@ -872,17 +872,58 @@ function ChatPane({ state, say, onDirective, onCelebrate, onAnim }: {
   const scrollRef = useRef<HTMLDivElement>(null);
   const slowTimer = useRef<number>(0);
   const tempSeq = useRef(0);
+  // 复习自测：本地出题判题（基于学习日志），答对走 quizReward 服务端发奖防刷
+  const [quiz, setQuiz] = useState<QuizQuestion | null>(null);
+  const [quizMsgs, setQuizMsgs] = useState<{ id: number; role: "me" | "pet"; text: string }[]>([]);
+  const pushQuizMsg = useCallback((role: "me" | "pet", text: string) => {
+    setQuizMsgs((prev) => [...prev, { id: -(Date.now() + ++tempSeq.current), role, text }].slice(-20));
+  }, []);
+  const startQuiz = useCallback(() => {
+    const q = makeQuiz(state.logs, Date.now() + Math.floor(Math.random() * 100000));
+    if (!q) {
+      pushQuizMsg("pet", "学习日志还是空的，我没法出题呢。先写一篇日志喂给我，再来考考你 🐧");
+      return;
+    }
+    setQuiz(q);
+    say("翻你的笔记中…", 3000);
+    pushQuizMsg("pet", `${q.question}\n（答对 +5 金币，每天最多领 3 次；直接在下面输入答案）`);
+  }, [state.logs, pushQuizMsg, say]);
 
   const messages = state.chat;
   const typing = pending !== null && !pending.failed;
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length, pending, slow]);
+  }, [messages.length, pending, slow, quizMsgs.length]);
 
   const send = useCallback((text: string) => {
     const t = text.trim();
     if (!t || typing) return;
+    if (/考考我|出道题|复习自测/.test(t) && !quiz) { setInput(""); startQuiz(); return; }
+    if (quiz) {
+      setInput("");
+      pushQuizMsg("me", t);
+      const { correct, hits } = judgeQuiz(t, quiz);
+      const done = quiz;
+      setQuiz(null);
+      if (correct) {
+        pushQuizMsg("pet", `答对啦！🎉 命中关键词：${hits.join("、")}。\n讲解：${done.explanation}`);
+        say("答对啦！", 3000);
+        onCelebrate();
+        if (state.isOwner) {
+          api.quizReward({ attemptId: done.attemptId, correct: true }).then((r) => {
+            queryClient.setQueryData<State>(["state"], (old) => old ? { ...old, pet: r.pet } : old);
+            pushQuizMsg("pet", r.message);
+          }).catch(() => pushQuizMsg("pet", "奖励发放失败了，网络好像不太好，下一题再试。"));
+        } else {
+          pushQuizMsg("pet", "访客模式答对也不发金币哦，主人解锁后答对每次 +5 金币。");
+        }
+      } else {
+        pushQuizMsg("pet", `差一点点 🐧 正确答案要点：${done.keywords.slice(0, 5).join("、")}。\n讲解：${done.explanation}\n再点「考考我」来一题？`);
+        say("差一点点，再来一题？", 3000);
+      }
+      return;
+    }
     const tempId = -(Date.now() + ++tempSeq.current);
     const thinking = thinkingText(t);
     // 发送瞬间思考气泡立刻出现（聊天列表 + 散步企鹅头顶气泡），回复到达才替换
@@ -923,7 +964,7 @@ function ChatPane({ state, say, onDirective, onCelebrate, onAnim }: {
       setSlow(false);
       setPending((cur) => cur ? { ...cur, failed: true } : cur);
     });
-  }, [typing, queryClient, say, onAnim, onCelebrate, onDirective]);
+  }, [typing, queryClient, say, onAnim, onCelebrate, onDirective, quiz, startQuiz, pushQuizMsg, state.isOwner]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col px-4 pb-4 pt-3">
@@ -946,6 +987,15 @@ function ChatPane({ state, say, onDirective, onCelebrate, onAnim }: {
               m.role === "me"
                 ? "rounded-tr-sm bg-[var(--red)] text-white"
                 : "rounded-tl-sm bg-[var(--surface2)]"}`}>
+              {m.text}
+            </div>
+          </div>
+        ))}
+        {quizMsgs.map((m) => (
+          <div key={m.id} className={`chat-msg-in flex items-start gap-2 ${m.role === "me" ? "flex-row-reverse" : ""}`}>
+            {m.role === "pet" && <img src={penguinSmall.src} alt="" className="h-8 w-8 shrink-0 object-contain" />}
+            <div className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm leading-relaxed ${
+              m.role === "me" ? "rounded-tr-sm bg-[var(--red)] text-white" : "rounded-tl-sm bg-[var(--amber-soft)]"}`}>
               {m.text}
             </div>
           </div>
@@ -977,7 +1027,7 @@ function ChatPane({ state, say, onDirective, onCelebrate, onAnim }: {
         )}
       </div>
       <div className="mt-3 flex flex-wrap gap-1.5">
-        {["今天学什么？", "今天几号？", "讲个笑话", "我学完了，打卡", "摸摸头", "陪我专注"].map((q) => (
+        {["考考我", "今天学什么？", "今天几号？", "讲个笑话", "我学完了，打卡", "摸摸头", "陪我专注"].map((q) => (
           <button key={q} type="button" onClick={() => send(q)} disabled={typing}
             className="rounded-full bg-[var(--ice-soft)] px-3 py-1.5 text-[13px] font-extrabold text-[var(--navy)] disabled:opacity-50">
             {q}

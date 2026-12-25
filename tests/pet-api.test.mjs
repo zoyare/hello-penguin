@@ -550,4 +550,37 @@ await test("AI 聊天注入最新学习日志：能答出生与学习内容", as
   assert.match(lastDeepseekBody, /空白重写/);
 });
 
+await test("复习自测奖励：访客不能领、主人每日上限3次、attemptId幂等防刷", async () => {
+  const visitor = await actionRoute.POST(req("/api/pet/action", {
+    method: "POST", body: { action: "quizReward", args: { attemptId: "v1", correct: true } },
+  }));
+  assert.equal(visitor.status, 401, "访客不能领奖");
+  const before = row.state.pet.coins;
+  for (const id of ["q1", "q2", "q3"]) {
+    const res = await actionRoute.POST(req("/api/pet/action", {
+      method: "POST", headers: { cookie: ownerCookie },
+      body: { action: "quizReward", args: { attemptId: id, correct: true } },
+    }));
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).result.rewarded, true);
+  }
+  assert.equal(row.state.pet.coins, before + 15, "3次共+15");
+  const dup = await actionRoute.POST(req("/api/pet/action", {
+    method: "POST", headers: syncHeaders,
+    body: { action: "quizReward", args: { attemptId: "q1", correct: true } },
+  }));
+  assert.equal((await dup.json()).result.duplicate, true, "同步密钥同 attemptId 也不重复发");
+  const over = await actionRoute.POST(req("/api/pet/action", {
+    method: "POST", headers: { cookie: ownerCookie },
+    body: { action: "quizReward", args: { attemptId: "q4", correct: true } },
+  }));
+  assert.equal((await over.json()).result.rewarded, false, "超每日上限不发");
+  assert.equal(row.state.pet.coins, before + 15, "防刷后金币不变");
+  const wrong = await actionRoute.POST(req("/api/pet/action", {
+    method: "POST", headers: { cookie: ownerCookie },
+    body: { action: "quizReward", args: { attemptId: "q5", correct: false } },
+  }));
+  assert.equal((await wrong.json()).result.rewardCoins, 0, "答错不发");
+});
+
 console.log(`\n全部 ${passed} 项测试通过`);
