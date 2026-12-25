@@ -10,11 +10,27 @@ const PLAN_START = "2026-12-28";
 const PLAN_DAYS = 84;
 
 export const FOODS = {
-  fish: { emoji: "🐟", name: "小鱼干", price: 8, hunger: 22, mood: 4, energy: 0, line: "小鱼干！嘎嘣脆，好吃好吃" },
-  noodle: { emoji: "🍜", name: "热汤面", price: 18, hunger: 38, mood: 8, energy: 2, line: "热汤面！zoyare 也爱吃面，我们口味一致" },
-  icecream: { emoji: "🍦", name: "冰淇淋", price: 12, hunger: 8, mood: 16, energy: 4, line: "冰淇淋甜甜的，心情直接拉满" },
-  milk: { emoji: "🥛", name: "热牛奶", price: 10, hunger: 12, mood: 6, energy: 10, line: "热牛奶下肚，暖暖的，有力气了" },
+  fish: { emoji: "🐟", name: "小鱼干", price: 8, hunger: 22, mood: 4, energy: 0, tag: "最爱",
+    lines: ["小鱼干！我的最爱，嘎嘣脆", "鱼香味一出来我就精神啦", "这一口下去，学习都有劲了", "小鱼干万岁，再来一条也不嫌多"] },
+  noodle: { emoji: "🍜", name: "热汤面", price: 18, hunger: 38, mood: 8, energy: 2, tag: "最顶饱",
+    lines: ["热汤面！zoyare 也爱吃面，我们口味一致", "呼噜呼噜，肚子一下就暖和了", "这一碗下去，顶饱一整晚", "面条滑溜溜，汤也好喝"] },
+  icecream: { emoji: "🍦", name: "冰淇淋", price: 12, hunger: 8, mood: 16, energy: 4, tag: "心情大涨",
+    lines: ["冰冰凉凉，抖一下也要吃完", "甜甜的，心情直接拉满", "哇，好冰！但是好开心", "冰淇淋是奖励自己的小确幸"] },
+  milk: { emoji: "🥛", name: "热牛奶", price: 10, hunger: 12, mood: 6, energy: 10, tag: "暖呼呼补精力",
+    lines: ["热牛奶下肚，暖暖的，有力气了", "喝完浑身暖呼呼，精力回来啦", "奶香味好治愈，适合睡前一杯", "咕嘟咕嘟，补充能量完成"] },
 } as const;
+
+export const PLAYS = {
+  pat: { emoji: "🖐️", name: "摸摸头", mood: 8, energy: -1, hunger: 0, minEnergy: 0, exp: 2,
+    lines: ["嘿嘿，摸摸头最舒服啦", "再摸一下，我就乖乖陪你学习", "头顶暖暖的，心情变好了", "被摸头的小企鹅最幸福"] },
+  skate: { emoji: "⛸️", name: "陪滑冰", mood: 16, energy: -10, hunger: -4, minEnergy: 15, exp: 4,
+    lines: ["滑起来啦，冰面是我的主场", "看我转弯，稳稳的", "陪你滑一圈，烦恼全甩掉", "冰上小企鹅，速度拉满"] },
+  toss: { emoji: "🐟", name: "抛接小鱼", mood: 13, energy: -6, hunger: -3, minEnergy: 10, exp: 3,
+    lines: ["接住啦！反应超快", "再抛高一点，我接得住", "小鱼飞过来，我跳起来接", "抛接成功，默契满分"] },
+  spin: { emoji: "🌀", name: "转圈圈", mood: 11, energy: -5, hunger: -2, minEnergy: 10, exp: 3,
+    lines: ["转圈圈！晕乎乎也开心", "一圈两圈，心情转好啦", "看我转得稳不稳", "转完这一圈，继续陪你学习"] },
+} as const;
+export type PlayKey = keyof typeof PLAYS;
 type FoodKey = keyof typeof FOODS;
 const FOOD_KEYS = Object.keys(FOODS) as FoodKey[];
 
@@ -50,7 +66,7 @@ interface PetRow {
   missedDates: string; lastTs: number;
 }
 interface LogRow { id: number; date: string; title: string; body: string; tags: string; checkText: string }
-interface ChatRow { id: number; role: "me" | "pet"; text: string }
+export interface ChatRow { id: number; role: "me" | "pet"; text: string }
 interface Store { pet: PetRow; checkins: string[]; logs: LogRow[]; chat: ChatRow[]; nextLogId: number; nextChatId: number }
 
 export interface PetView {
@@ -65,7 +81,7 @@ export interface PetView {
 export interface State {
   pet: PetView; checkins: string[]; logs: LogRow[]; chat: ChatRow[]; isOwner: boolean;
 }
-interface ActionResult { ok: boolean; message: string; say: string; pet: PetView; leveled: boolean }
+interface ActionResult { ok: boolean; message: string; say: string; pet: PetView; leveled: boolean; effect?: string[]; anim?: string }
 
 function defaultPet(): PetRow {
   return {
@@ -89,6 +105,31 @@ export const cloudEnabled = Boolean(supabase);
 
 let cache: Store | null = null;
 
+
+/** 旧版简化站状态迁移：checkins 对象、bag 背包、coins/exp 一并保留，
+ *  避免丢打卡记录导致同一天重复发奖（60 金币事件根源）。 */
+function migrateOldStore(old: Record<string, unknown>): Store {
+  const s = defaultStore();
+  if (typeof old.coins === "number") s.pet.coins = old.coins;
+  if (Array.isArray(old.checkins)) s.checkins = old.checkins as string[];
+  else if (old.checkins && typeof old.checkins === "object") {
+    s.checkins = Object.keys(old.checkins as Record<string, unknown>)
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+  }
+  if (old.bag && typeof old.bag === "object") {
+    const bag = old.bag as Record<string, unknown>;
+    const byName: Record<string, FoodKey> = { "小鱼干": "fish", "热汤面": "noodle", "冰淇淋": "icecream", "热牛奶": "milk" };
+    for (const [name, n] of Object.entries(bag)) {
+      const k = byName[name];
+      if (k && typeof n === "number" && n > 0) setInventory(s.pet, k, Math.floor(n));
+    }
+  }
+  if (typeof old.exp === "number") s.pet.exp = old.exp;
+  if (typeof old.level === "number" && old.level > 0) s.pet.level = old.level;
+  if (typeof old.name === "string" && old.name) s.pet.name = old.name;
+  return s;
+}
+
 async function loadStore(): Promise<Store> {
   if (cache) return cache;
   if (supabase) {
@@ -100,22 +141,36 @@ async function loadStore(): Promise<Store> {
         return cache;
       }
       if (!error && data?.state) {
-        // 旧版简化站的状态格式：尽量保留金币/打卡，其余重置
-        const old = data.state as Record<string, unknown>;
-        const s = defaultStore();
-        if (typeof old.coins === "number") s.pet.coins = old.coins;
-        if (Array.isArray(old.checkins)) s.checkins = old.checkins as string[];
-        cache = s;
+        cache = migrateOldStore(data.state as Record<string, unknown>);
         return cache;
       }
     } catch { /* fall through to local */ }
   }
   try {
     const raw = localStorage.getItem(LS_KEY);
-    if (raw) { cache = { ...defaultStore(), ...(JSON.parse(raw) as Store) }; return cache; }
+    if (raw) {
+      const parsed = JSON.parse(raw) as Store;
+      cache = parsed.pet ? { ...defaultStore(), ...parsed } : migrateOldStore(parsed as unknown as Record<string, unknown>);
+      return cache;
+    }
   } catch { /* ignore */ }
   cache = defaultStore();
   return cache;
+}
+
+/** 写操作前从云端重读最新状态，避免多标签/多设备用旧缓存重复发奖或覆盖。 */
+async function reloadStore(): Promise<Store> {
+  if (supabase) {
+    try {
+      const { data, error } = await supabase
+        .from("pet_state").select("state").eq("id", "zoyare").maybeSingle();
+      if (!error && data?.state?.pet) {
+        cache = { ...defaultStore(), ...(data.state as Store) };
+        return cache;
+      }
+    } catch { /* 网络失败时退回本地缓存 */ }
+  }
+  return loadStore();
 }
 
 async function saveStore(s: Store): Promise<void> {
@@ -217,8 +272,8 @@ function toView(pet: PetRow, dates: string[]): PetView {
     planDayIndex: dayDiff(today, PLAN_START),
   };
 }
-async function refresh(): Promise<{ s: Store; pet: PetRow; dates: string[]; view: PetView }> {
-  const s = await loadStore();
+async function refresh(fresh = false): Promise<{ s: Store; pet: PetRow; dates: string[]; view: PetView }> {
+  const s = fresh ? await reloadStore() : await loadStore();
   applyDecay(s.pet);
   evaluateAnger(s.pet, s.checkins);
   s.pet.lastTs = Date.now();
@@ -228,8 +283,21 @@ async function refresh(): Promise<{ s: Store; pet: PetRow; dates: string[]; view
 
 /* ---------- core operations ---------- */
 async function doCheckin(): Promise<ActionResult> {
-  const { s, pet, dates } = await refresh();
+  const { s, pet, dates } = await refresh(true);
   const today = shanghaiNow().date;
+  // 双保险：checkins 表里已有今天记录（别的标签/设备先打的）就不重复发奖
+  if (!dates.includes(today) && supabase) {
+    try {
+      const { data } = await supabase.from("checkins")
+        .select("checkin_date").eq("checkin_date", today).maybeSingle();
+      if (data) {
+        s.checkins = [...dates, today].sort();
+        await saveStore(s);
+        const msg = `今天已经打卡过啦，奖励也领过啦，累计 ${s.checkins.length} 天。现在有 ${pet.coins} 金币，背包：${inventoryText(pet)}。明天完成任务再领，我盯着你哦。`;
+        return { ok: false, message: msg, say: "今天已经打卡过啦，奖励也领过啦", pet: toView(pet, s.checkins), leveled: false };
+      }
+    } catch { /* 查不到就按本地记录走 */ }
+  }
   if (dates.includes(today)) {
     const msg = `今天已经打卡过啦，奖励也领过啦，累计 ${dates.length} 天。现在有 ${pet.coins} 金币，背包：${inventoryText(pet)}。明天完成任务再领，我盯着你哦。`;
     return { ok: false, message: msg, say: "今天已经打卡过啦，奖励也领过啦", pet: toView(pet, dates), leveled: false };
@@ -298,35 +366,47 @@ async function doFeed(key: FoodKey): Promise<ActionResult> {
       pet: view(), leveled: false,
     };
   }
+  const before = { hunger: pet.hunger, mood: pet.mood, energy: pet.energy };
   pet.hunger = clamp100(pet.hunger + food.hunger);
   pet.mood = clamp100(pet.mood + food.mood);
   pet.energy = clamp100(pet.energy + food.energy);
   const leveled = gainExp(pet, 2);
   pet.lastTs = Date.now();
   await saveStore(s);
+  const line = food.lines[Math.floor(Math.random() * food.lines.length)] ?? food.lines[0];
+  const effect = [
+    `饱腹 +${Math.round(pet.hunger - before.hunger)}`,
+    ...(pet.mood > before.mood ? [`心情 +${Math.round(pet.mood - before.mood)}`] : []),
+    ...(pet.energy > before.energy ? [`精力 +${Math.round(pet.energy - before.energy)}`] : []),
+  ];
   return {
     ok: true,
-    message: `${food.line}（${payText}，饱腹 ${Math.round(pet.hunger)}）${pet.angry ? "不过喂食哄不好我，完成今天的学习任务打卡我才消气。" : ""}`,
-    say: pet.angry ? `${food.line}…但我还在生气哦` : food.line,
-    pet: view(), leveled,
+    message: `${line}（${food.tag} · ${payText}，饱腹 ${Math.round(pet.hunger)}）${pet.angry ? "不过喂食哄不好我，完成今天的学习任务打卡我才消气。" : ""}`,
+    say: pet.angry ? `${line}…但我还在生气哦` : line,
+    pet: view(), leveled, effect, anim: `feed-${key}`,
   };
 }
 
-async function doPlay(): Promise<ActionResult> {
+async function doPlay(kind: PlayKey = "pat"): Promise<ActionResult> {
   const { s, pet, dates } = await refresh();
   const view = () => toView(pet, dates);
+  const play = PLAYS[kind] ?? PLAYS.pat;
   if (pet.sleeping) return { ok: false, message: "我睡着啦，梦里正在玩雪。叫醒我再陪玩吧。", say: "Zzz…梦里在玩雪", pet: view(), leveled: false };
   if (pet.angry) return { ok: false, message: "哼，我还在生气，不想玩。完成今天的学习任务打卡，领到金币和食物，我就消气陪你玩。", say: "哼，生气中不想玩。先完成今天任务打卡哄我", pet: view(), leveled: false };
-  if (pet.energy < 10) return { ok: false, message: "我太累啦，先让我睡觉恢复精力，睡醒再陪你玩。", say: "太累了…想先睡觉恢复精力", pet: view(), leveled: false };
-  pet.mood = clamp100(pet.mood + 18);
-  pet.energy = clamp100(pet.energy - 8);
-  pet.hunger = clamp100(pet.hunger - 5);
-  const leveled = gainExp(pet, 3);
+  if (pet.energy < play.minEnergy) return { ok: false, message: `我太累啦，精力只有 ${Math.round(pet.energy)}，${play.name}要等睡醒恢复精力再玩。可以先摸摸头，或者让我睡觉。`, say: "太累了…想先睡觉恢复精力", pet: view(), leveled: false };
+  const before = { mood: pet.mood, energy: pet.energy };
+  pet.mood = clamp100(pet.mood + play.mood);
+  pet.energy = clamp100(pet.energy + play.energy);
+  pet.hunger = clamp100(pet.hunger + play.hunger);
+  const leveled = gainExp(pet, play.exp);
   pet.lastTs = Date.now();
   await saveStore(s);
-  const lines = ["转圈圈！再来一次", "抓住你啦，哈哈", "玩得好开心，心情拉满", "陪玩时间到，烦恼全跑掉"];
-  const line = lines[Math.floor(Math.random() * lines.length)] ?? lines[0]!;
-  return { ok: true, message: `${line}（心情 ${Math.round(pet.mood)}）`, say: line, pet: view(), leveled };
+  const line = play.lines[Math.floor(Math.random() * play.lines.length)] ?? play.lines[0];
+  const effect = [
+    ...(pet.mood > before.mood ? [`心情 +${Math.round(pet.mood - before.mood)}`] : []),
+    ...(pet.energy < before.energy ? [`精力 ${Math.round(pet.energy - before.energy)}`] : []),
+  ];
+  return { ok: true, message: `${line}（${play.name} · 心情 ${Math.round(pet.mood)}）`, say: line, pet: view(), leveled, effect, anim: `play-${kind}` };
 }
 
 async function doSleepToggle(sleep: boolean): Promise<ActionResult> {
@@ -422,18 +502,25 @@ function serialize<T>(fn: () => Promise<T>): Promise<T> {
 async function chatImpl(args: { text: string }): Promise<{
   reply: string; say: string; pet: PetView;
   directive: { type: "focus" | "openFood" | "none"; minutes: number };
+  userMsg: ChatRow; petMsg: ChatRow; anim?: string; effect?: string[];
 }> {
     const t = args.text.trim();
     const s0 = await loadStore();
-    s0.chat.push({ id: s0.nextChatId++, role: "me", text: t });
+    const userMsg: ChatRow = { id: s0.nextChatId++, role: "me", text: t };
+    s0.chat.push(userMsg);
     await saveStore(s0);
     let reply = "";
     let say = "";
     let directive: { type: "focus" | "openFood" | "none"; minutes: number } = { type: "none", minutes: 0 };
     let petViewNow: PetView | null = null;
-    const fromResult = (r: ActionResult) => { reply = r.message; say = r.say; petViewNow = r.pet; };
+    let anim: string | undefined;
+    let effect: string[] | undefined;
+    const fromResult = (r: ActionResult) => { reply = r.message; say = r.say; petViewNow = r.pet; anim = r.anim; effect = r.effect; };
 
-    if (/打卡|学完了|学完啦|学好了/.test(t)) {
+    // 指令识别：问句里提到打卡（如打卡图/为什么）不误触发；明确完成任务才打卡
+    const isCheckinCmd = !/打卡图|热力图|为什么|怎么|吗|？|\?/.test(t)
+      && /打卡|学完了|学完啦|学好了|任务.*完成|完成了.*任务|今天.*完成了/.test(t);
+    if (isCheckinCmd) {
       fromResult(await doCheckin());
     } else if (/喂|吃面|吃鱼|冰淇淋|雪糕|牛奶/.test(t) && !/你饿|饿不饿|想吃/.test(t)) {
       if (/面/.test(t)) fromResult(await doFeed("noodle"));
@@ -446,8 +533,16 @@ async function chatImpl(args: { text: string }): Promise<{
         directive = { type: "openFood", minutes: 0 };
         reply = `想喂我什么？小鱼干、热汤面、冰淇淋、热牛奶，面板里选一个吧。先吃背包里的（${inventoryText(pet)}），没有就花金币买，你有 ${pet.coins} 金币。`;
       }
-    } else if (/陪我玩|玩一会|玩耍|玩吧/.test(t)) {
-      fromResult(await doPlay());
+    } else if (/摸摸头|摸头|摸摸/.test(t)) {
+      fromResult(await doPlay("pat"));
+    } else if (/滑冰/.test(t)) {
+      fromResult(await doPlay("skate"));
+    } else if (/抛接|接小鱼|抛小鱼/.test(t)) {
+      fromResult(await doPlay("toss"));
+    } else if (/转圈/.test(t)) {
+      fromResult(await doPlay("spin"));
+    } else if (/陪我玩|陪玩|玩一会|玩耍|玩吧/.test(t)) {
+      fromResult(await doPlay("pat"));
     } else if (/叫醒|醒醒/.test(t)) {
       fromResult(await doSleepToggle(false));
     } else if (/睡觉|去睡|睡吧/.test(t)) {
@@ -482,10 +577,11 @@ async function chatImpl(args: { text: string }): Promise<{
     }
 
     const s1 = await loadStore();
-    s1.chat.push({ id: s1.nextChatId++, role: "pet", text: reply });
+    const petMsg: ChatRow = { id: s1.nextChatId++, role: "pet", text: reply };
+    s1.chat.push(petMsg);
     s1.chat = s1.chat.slice(-100);
     await saveStore(s1);
-    return { reply, say, pet: petViewNow ?? (await refresh()).view, directive };
+    return { reply, say, pet: petViewNow ?? (await refresh()).view, directive, userMsg, petMsg, anim, effect };
 }
 
 export const api = {
@@ -496,7 +592,7 @@ export const api = {
   },
   checkin: (_args: Record<string, never>) => serialize(() => doCheckin()),
   feed: (args: { food: FoodKey }) => serialize(() => doFeed(args.food)),
-  play: (_args: Record<string, never>) => serialize(() => doPlay()),
+  play: (args: { kind?: PlayKey }) => serialize(() => doPlay(args?.kind ?? "pat")),
   sleepToggle: (args: { sleep: boolean }) => serialize(() => doSleepToggle(args.sleep)),
   async renamePet(args: { name: string }): Promise<ActionResult> {
     const { s, pet, dates } = await refresh();
@@ -537,6 +633,7 @@ export const api = {
   chat(args: { text: string }): Promise<{
     reply: string; say: string; pet: PetView;
     directive: { type: "focus" | "openFood" | "none"; minutes: number };
+    userMsg: ChatRow; petMsg: ChatRow; anim?: string; effect?: string[];
   }> { return serialize(() => chatImpl(args)); },
   _unused: undefined as never,
   async addLog(args: { date: string; title: string; body: string; tags: string; checkText: string }): Promise<{ id: number }> {

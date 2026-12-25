@@ -104,10 +104,17 @@ export const RESOURCES = [
 ];
 
 export const FOODS_UI = [
-  { key: "fish", emoji: "🐟", name: "小鱼干", price: 8, desc: "饱腹 +22 · 心情 +4" },
-  { key: "noodle", emoji: "🍜", name: "热汤面", price: 18, desc: "饱腹 +38 · 心情 +8" },
-  { key: "icecream", emoji: "🍦", name: "冰淇淋", price: 12, desc: "饱腹 +8 · 心情 +16" },
-  { key: "milk", emoji: "🥛", name: "热牛奶", price: 10, desc: "饱腹 +12 · 心情 +6 · 精力 +10" },
+  { key: "fish", emoji: "🐟", name: "小鱼干", price: 8, desc: "最爱 · 饱腹 +22 · 心情 +4" },
+  { key: "noodle", emoji: "🍜", name: "热汤面", price: 18, desc: "最顶饱 · 饱腹 +38 · 心情 +8" },
+  { key: "icecream", emoji: "🍦", name: "冰淇淋", price: 12, desc: "心情大涨 · 饱腹 +8 · 心情 +16" },
+  { key: "milk", emoji: "🥛", name: "热牛奶", price: 10, desc: "暖呼呼补精力 · 饱腹 +12 · 精力 +10" },
+] as const;
+
+export const PLAYS_UI = [
+  { key: "pat", emoji: "🖐️", name: "摸摸头", desc: "轻轻的 · 心情 +8" },
+  { key: "skate", emoji: "⛸️", name: "陪滑冰", desc: "最开心 · 心情 +16 · 精力 -10" },
+  { key: "toss", emoji: "🐟", name: "抛接小鱼", desc: "练反应 · 心情 +13 · 精力 -6" },
+  { key: "spin", emoji: "🌀", name: "转圈圈", desc: "晕乎乎 · 心情 +11 · 精力 -5" },
 ] as const;
 
 export function addDaysStr(dateStr: string, n: number): string {

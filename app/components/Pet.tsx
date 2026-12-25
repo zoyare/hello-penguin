@@ -1,10 +1,10 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, type State } from "./api";
+import { api, type PlayKey, type State } from "./api";
 
 const FIELDS: any = { renamePet: { name: {} }, chat: { text: {} } };
-import { FOODS_UI } from "./content";
+import { FOODS_UI, PLAYS_UI } from "./content";
 import { penguinMain, penguinSmall } from "./penguin-assets";
 
 
@@ -57,12 +57,22 @@ interface BurstItem { id: number; dx: number; dy: number; rot: number; color: st
 export function Pet({ state }: { state: State }) {
   const pet = state.pet;
   const queryClient = useQueryClient();
-  const invalidate = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: ["state"] }), [queryClient]);
 
   const [panelOpen, setPanelOpen] = useState(false);
   const [tab, setTab] = useState<"pet" | "chat">("pet");
   const [foodOpen, setFoodOpen] = useState(false);
+  const [playOpen, setPlayOpen] = useState(false);
+  const [actionAnim, setActionAnim] = useState("");
+  const [effectTags, setEffectTags] = useState<string[]>([]);
+  const animTimer = useRef<number>(0);
+  const triggerAnim = useCallback((anim?: string, effect?: string[]) => {
+    if (effect?.length) setEffectTags(effect);
+    if (!anim) return;
+    setActionAnim("");
+    window.requestAnimationFrame(() => setActionAnim(anim));
+    window.clearTimeout(animTimer.current);
+    animTimer.current = window.setTimeout(() => { setActionAnim(""); setEffectTags([]); }, 1600);
+  }, []);
   const [bubble, setBubble] = useState("");
   const [floats, setFloats] = useState<FloatItem[]>([]);
   const [bursts, setBursts] = useState<BurstItem[]>([]);
@@ -114,6 +124,15 @@ export function Pet({ state }: { state: State }) {
   const suppressClickUntil = useRef(0);
   const [walking, setWalking] = useState(false);
   const [facingLeft, setFacingLeft] = useState(false);
+  const walkingRef = useRef(false);
+  const facingRef = useRef(false);
+  // 只在状态真正变化时 setState，避免散步动画每帧重渲染整个面板（聊天卡顿元凶之一）
+  const setWalkingOnce = useCallback((v: boolean) => {
+    if (walkingRef.current !== v) { walkingRef.current = v; setWalking(v); }
+  }, []);
+  const setFacingOnce = useCallback((v: boolean) => {
+    if (facingRef.current !== v) { facingRef.current = v; setFacingLeft(v); }
+  }, []);
   const reduced = useRef(false);
   const petRef = useRef(pet);
   petRef.current = pet;
@@ -145,10 +164,10 @@ export function Pet({ state }: { state: State }) {
       last = now;
       const p = petRef.current;
       if (mode.current === "drag" || reduced.current) return;
-      if (p.sleeping || panelOpenRef.current) { setWalking(false); return; }
-      if (mode.current === "parked") { setWalking(false); return; }
+      if (p.sleeping || panelOpenRef.current) { setWalkingOnce(false); return; }
+      if (mode.current === "parked") { setWalkingOnce(false); return; }
       if (!target.current) {
-        if (now < idleUntil.current) { setWalking(false); return; }
+        if (now < idleUntil.current) { setWalkingOnce(false); return; }
         const bb = bounds();
         // pick a far-ish random spot anywhere in the viewport
         let best = { x: Math.random() * bb.maxX, y: 70 + Math.random() * (bb.maxY - 70) };
@@ -171,7 +190,7 @@ export function Pet({ state }: { state: State }) {
         target.current = null;
         mode.current = "idle";
         idleUntil.current = now + 2200 + Math.random() * 4200;
-        setWalking(false);
+        setWalkingOnce(false);
         if (Math.random() < 0.45) {
           const lines = p.angry ? ANGRY_LINES : ROAM_LINES;
           say(lines[Math.floor(Math.random() * lines.length)] ?? "", 3000);
@@ -186,8 +205,8 @@ export function Pet({ state }: { state: State }) {
       const bb = bounds();
       pos.current.x = Math.max(4, Math.min(bb.maxX, pos.current.x));
       pos.current.y = Math.max(60, Math.min(bb.maxY, pos.current.y));
-      setFacingLeft(dx < -4);
-      setWalking(true);
+      setFacingOnce(dx < -4);
+      setWalkingOnce(true);
       place();
       // footprints
       if (Math.hypot(pos.current.x - lastFoot.x, pos.current.y - lastFoot.y) > 34) {
@@ -209,7 +228,7 @@ export function Pet({ state }: { state: State }) {
     };
     window.addEventListener("resize", onResize);
     return () => { cancelAnimationFrame(raf); window.removeEventListener("resize", onResize); };
-  }, [bounds, place, say]);
+  }, [bounds, place, say, setWalkingOnce, setFacingOnce]);
 
   const onPointerDown = (e: React.PointerEvent) => {
     const el = roamRef.current;
@@ -283,15 +302,22 @@ export function Pet({ state }: { state: State }) {
   };
 
   /* ---------- actions ---------- */
-  const handleResult = useCallback((r: { ok: boolean; message: string; say: string; leveled: boolean }, kind: string) => {
+  const handleResult = useCallback((r: { ok: boolean; message: string; say: string; leveled: boolean; pet: State["pet"]; effect?: string[]; anim?: string }, kind: string) => {
     setNotice(r.message);
     if (r.say) say(r.say, kind === "checkin" ? 4600 : 3000);
+    triggerAnim(r.anim, r.effect);
     if (r.ok && kind === "checkin") { celebrate(true); addFloat("🪙", -30); }
     if (r.ok && kind === "feed") { addFloat("♥", 0); window.setTimeout(hearts, 350); }
-    if (r.ok && kind === "play") { addFloat("⚽", 26); hearts(); }
+    if (r.ok && kind === "play") hearts();
     if (r.leveled) window.setTimeout(() => { say("升级啦！我变得更厉害了", 3400); hearts(); }, 900);
-    invalidate();
-  }, [say, celebrate, addFloat, hearts, invalidate]);
+    // 直接把结果写进缓存，不再整份数据重拉，避免面板闪一下/卡顿
+    queryClient.setQueryData<State>(["state"], (old) => old ? {
+      ...old,
+      pet: r.pet,
+      checkins: kind === "checkin" && r.ok && !old.checkins.includes(r.pet.today)
+        ? [...old.checkins, r.pet.today].sort() : old.checkins,
+    } : old);
+  }, [say, celebrate, addFloat, hearts, queryClient, triggerAnim]);
 
   const checkinMut = useMutation({
     mutationFn: () => api.checkin({}),
@@ -304,7 +330,7 @@ export function Pet({ state }: { state: State }) {
     onError: () => setNotice("喂食失败了，再试一次。"),
   });
   const playMut = useMutation({
-    mutationFn: () => api.play({}),
+    mutationFn: (kind: PlayKey) => api.play({ kind }),
     onSuccess: (r) => handleResult(r, "play"),
     onError: () => setNotice("陪玩失败了，再试一次。"),
   });
@@ -471,7 +497,7 @@ export function Pet({ state }: { state: State }) {
           src={penguinMain.src}
           alt=""
           draggable={false}
-          className="pet-img pointer-events-none h-full w-full object-contain drop-shadow-[0_8px_10px_rgba(34,49,64,.25)]"
+          className={`pet-img pointer-events-none h-full w-full object-contain drop-shadow-[0_8px_10px_rgba(34,49,64,.25)] ${actionAnim ? `pet-act-${actionAnim}` : ""}`}
           style={{ transform: facingLeft ? "scaleX(-1)" : undefined }}
         />
         {floats.map((f) => (
@@ -490,7 +516,7 @@ export function Pet({ state }: { state: State }) {
           role="dialog" aria-label="小企鹅宠物面板"
         >
           <div className="flex items-center gap-3 border-b border-[var(--border)] bg-[var(--surface2)] px-4 py-3">
-            <img src={penguinSmall.src} alt="" className="h-12 w-12 object-contain" />
+            <img src={penguinSmall.src} alt="" className={`h-12 w-12 object-contain ${actionAnim ? `pet-act-${actionAnim}` : ""}`} />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <input
@@ -571,9 +597,9 @@ export function Pet({ state }: { state: State }) {
                   className={`rounded-2xl py-2.5 font-extrabold disabled:opacity-40 ${foodOpen ? "bg-[var(--red)] text-white" : "bg-[var(--surface2)]"}`}>
                   喂食
                 </button>
-                <button type="button" disabled={pet.sleeping || playMut.isPending}
-                  onClick={() => playMut.mutate()}
-                  className="rounded-2xl bg-[var(--surface2)] py-2.5 font-extrabold disabled:opacity-40">
+                <button type="button" aria-expanded={playOpen} disabled={pet.sleeping}
+                  onClick={() => setPlayOpen((o) => !o)}
+                  className={`rounded-2xl py-2.5 font-extrabold disabled:opacity-40 ${playOpen ? "bg-[var(--red)] text-white" : "bg-[var(--surface2)]"}`}>
                   陪玩
                 </button>
                 <button type="button" disabled={sleepMut.isPending}
@@ -609,6 +635,20 @@ export function Pet({ state }: { state: State }) {
                 </div>
               )}
 
+              {playOpen && (
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  {PLAYS_UI.map((pl) => (
+                    <button key={pl.key} type="button" disabled={playMut.isPending}
+                      aria-label={pl.name}
+                      onClick={() => playMut.mutate(pl.key)}
+                      className="rounded-2xl border-[1.5px] border-[var(--border)] bg-[var(--surface2)] px-3 py-2.5 text-left disabled:opacity-50">
+                      <span className="font-extrabold">{pl.emoji} {pl.name}</span>
+                      <small className="block text-[12px] font-bold text-[var(--dim)]">{pl.desc}</small>
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {!state.isOwner && (
                 <p className="mt-3 rounded-2xl bg-[var(--amber-soft)] px-3 py-2.5 text-center text-[13px] font-extrabold">
                   访客模式：这是 zoyare 的小企鹅，只能看它散步，喂食和打卡要主人来哦
@@ -616,9 +656,16 @@ export function Pet({ state }: { state: State }) {
               )}
               <p className="mt-3 text-center text-[13px] font-bold text-[var(--dim)]">{checkinLine}</p>
               {notice && (
-                <p role="status" className="mt-2 rounded-2xl bg-[var(--ice-soft)] px-3 py-2.5 text-sm font-bold leading-relaxed">
+                <div role="status" className="mt-2 rounded-2xl bg-[var(--ice-soft)] px-3 py-2.5 text-sm font-bold leading-relaxed">
                   {notice}
-                </p>
+                  {effectTags.length > 0 && (
+                    <span className="mt-1.5 flex flex-wrap gap-1.5">
+                      {effectTags.map((t) => (
+                        <span key={t} className="chat-msg-in rounded-full bg-[var(--surface)] px-2 py-0.5 text-[12px] font-extrabold text-[var(--red)]">{t}</span>
+                      ))}
+                    </span>
+                  )}
+                </div>
               )}
 
               <div className="mt-4 rounded-2xl bg-[var(--surface2)] px-3 py-3">
@@ -664,6 +711,7 @@ export function Pet({ state }: { state: State }) {
                 if (d.type === "openFood") { setTab("pet"); setFoodOpen(true); }
               }}
               onCelebrate={() => celebrate(true)}
+              onAnim={triggerAnim}
             />
           )}
         </div>
@@ -672,57 +720,72 @@ export function Pet({ state }: { state: State }) {
   );
 }
 
-function ChatPane({ state, say, onDirective, onCelebrate }: {
+function ChatPane({ state, say, onDirective, onCelebrate, onAnim }: {
   state: State;
   say: (t: string, ms?: number) => void;
   onDirective: (d: { type: string; minutes: number }) => void;
   onCelebrate: () => void;
+  onAnim: (anim?: string, effect?: string[]) => void;
 }) {
   const queryClient = useQueryClient();
   const [input, setInput] = useState("");
-  const [pending, setPending] = useState<string[]>([]);
-  const [typing, setTyping] = useState(false);
-  const [error, setError] = useState("");
+  // 乐观消息：发送瞬间就显示，不等服务端；失败保留并可重试
+  const [pending, setPending] = useState<{ tempId: number; text: string; failed: boolean } | null>(null);
+  const [slow, setSlow] = useState(false);
+  const [freshIds, setFreshIds] = useState<Set<number>>(new Set());
   const scrollRef = useRef<HTMLDivElement>(null);
-  const greeted = useRef(false);
+  const slowTimer = useRef<number>(0);
+  const tempSeq = useRef(0);
 
   const messages = state.chat;
+  const typing = pending !== null && !pending.failed;
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length, pending.length, typing]);
+  }, [messages.length, pending, slow]);
 
-  const chatMut = useMutation({
-    mutationFn: (text: string) => api.chat({ text }),
-    onSuccess: (r) => {
-      setTyping(false);
-      setPending([]);
-      if (r.say) say(r.say, 3600);
-      if (/打卡成功|热身打卡|消气啦/.test(r.reply)) onCelebrate();
-      queryClient.invalidateQueries({ queryKey: ["state"] });
-      if (r.directive.type !== "none") onDirective(r.directive);
-    },
-    onError: () => {
-      setTyping(false);
-      setPending([]);
-      setError("消息没发出去，网络好像不太好，再试一次。");
-    },
-  });
-
-  const send = (text: string) => {
+  const send = useCallback((text: string) => {
     const t = text.trim();
     if (!t || typing) return;
-    setError("");
-    setPending([t]);
-    setTyping(true);
+    const tempId = -(Date.now() + ++tempSeq.current);
+    setPending({ tempId, text: t, failed: false });
+    setFreshIds((prev) => new Set(prev).add(tempId));
+    setSlow(false);
+    window.clearTimeout(slowTimer.current);
+    slowTimer.current = window.setTimeout(() => setSlow(true), 8000);
     setInput("");
-    chatMut.mutate(t);
-  };
+    api.chat({ text: t }).then((r) => {
+      window.clearTimeout(slowTimer.current);
+      setSlow(false);
+      // 同一帧把乐观消息换成真实消息 + 回复淡入，不整份重拉、不闪消失
+      setFreshIds((prev) => new Set(prev).add(r.petMsg.id));
+      queryClient.setQueryData<State>(["state"], (old) => {
+        if (!old) return old;
+        const chat = [...old.chat];
+        if (!chat.some((m) => m.id === r.userMsg.id)) chat.push(r.userMsg);
+        if (!chat.some((m) => m.id === r.petMsg.id)) chat.push(r.petMsg);
+        return {
+          ...old, pet: r.pet, chat: chat.slice(-50),
+          checkins: r.pet.checkedToday && !old.checkins.includes(r.pet.today)
+            ? [...old.checkins, r.pet.today].sort() : old.checkins,
+        };
+      });
+      setPending(null);
+      if (r.say) say(r.say, 3600);
+      onAnim(r.anim, r.effect);
+      if (/打卡成功|热身打卡|消气啦/.test(r.reply)) onCelebrate();
+      if (r.directive.type !== "none") onDirective(r.directive);
+    }).catch(() => {
+      window.clearTimeout(slowTimer.current);
+      setSlow(false);
+      setPending((cur) => cur ? { ...cur, failed: true } : cur);
+    });
+  }, [typing, queryClient, say, onAnim, onCelebrate, onDirective]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col px-4 pb-4 pt-3">
       <div ref={scrollRef} className="min-h-[240px] flex-1 space-y-2.5 overflow-y-auto pr-1">
-        {messages.length === 0 && !greeted.current && (
+        {messages.length === 0 && !pending && (
           <div className="flex items-start gap-2">
             <img src={penguinSmall.src} alt="" className="h-8 w-8 shrink-0 object-contain" />
             <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-tl-sm bg-[var(--surface2)] px-3 py-2 text-sm leading-relaxed">
@@ -731,7 +794,7 @@ function ChatPane({ state, say, onDirective, onCelebrate }: {
           </div>
         )}
         {messages.map((m) => (
-          <div key={m.id} className={`flex items-start gap-2 ${m.role === "me" ? "flex-row-reverse" : ""}`}>
+          <div key={m.id} className={`flex items-start gap-2 ${m.role === "me" ? "flex-row-reverse" : ""} ${freshIds.has(m.id) ? "chat-msg-in" : ""}`}>
             {m.role === "pet" && <img src={penguinSmall.src} alt="" className="h-8 w-8 shrink-0 object-contain" />}
             <div className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm leading-relaxed ${
               m.role === "me"
@@ -741,25 +804,34 @@ function ChatPane({ state, say, onDirective, onCelebrate }: {
             </div>
           </div>
         ))}
-        {pending.map((t, i) => (
-          <div key={i} className="flex flex-row-reverse items-start gap-2">
-            <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-tr-sm bg-[var(--red)] px-3 py-2 text-sm leading-relaxed text-white">
-              {t}
+        {pending && (
+          <div className="chat-msg-in flex flex-row-reverse items-start gap-2">
+            <div className={`max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-tr-sm px-3 py-2 text-sm leading-relaxed text-white ${pending.failed ? "bg-[var(--dim)]" : "bg-[var(--red)]"}`}>
+              {pending.text}
+              {pending.failed && (
+                <span className="mt-1.5 flex items-center gap-2 text-[12px] font-bold">
+                  没发出去，网络好像不太好
+                  <button type="button" onClick={() => send(pending.text)}
+                    className="rounded-full bg-white px-2.5 py-0.5 font-extrabold text-[var(--red)]">
+                    再发一次
+                  </button>
+                </span>
+              )}
             </div>
           </div>
-        ))}
+        )}
         {typing && (
-          <div className="flex items-start gap-2">
-            <img src={penguinSmall.src} alt="" className="h-8 w-8 shrink-0 object-contain" />
-            <div className="rounded-2xl rounded-tl-sm bg-[var(--surface2)] px-3 py-2.5" aria-label="小企鹅正在思考">
+          <div className="chat-msg-in flex items-start gap-2" aria-label="小企鹅正在思考">
+            <img src={penguinSmall.src} alt="" className="chat-thinking-img h-8 w-8 shrink-0 object-contain" />
+            <div className="rounded-2xl rounded-tl-sm bg-[var(--surface2)] px-3 py-2.5 text-sm font-bold text-[var(--dim)]">
+              {slow ? "网络有点慢，我还在想…" : "让我想想…"}
               <span className="typing-dot" /><span className="typing-dot" /><span className="typing-dot" />
             </div>
           </div>
         )}
       </div>
-      {error && <p role="alert" className="mt-2 text-sm font-bold text-[var(--red)]">{error}</p>}
       <div className="mt-3 flex flex-wrap gap-1.5">
-        {["今天学什么？", "讲个笑话", "我学完了，打卡", "陪我专注", "你能做什么？"].map((q) => (
+        {["今天学什么？", "今天几号？", "讲个笑话", "我学完了，打卡", "摸摸头", "陪我专注"].map((q) => (
           <button key={q} type="button" onClick={() => send(q)} disabled={typing}
             className="rounded-full bg-[var(--ice-soft)] px-3 py-1.5 text-[13px] font-extrabold text-[var(--navy)] disabled:opacity-50">
             {q}
