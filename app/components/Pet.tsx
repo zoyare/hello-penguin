@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, type PlayKey, type State } from "./api";
+import { api, PetApiClientError, type PlayKey, type State } from "./api";
 
 const FIELDS: any = { renamePet: { name: {} }, chat: { text: {} } };
 import { FOODS_UI, PLAYS_UI } from "./content";
@@ -77,6 +77,52 @@ export function Pet({ state }: { state: State }) {
   const [floats, setFloats] = useState<FloatItem[]>([]);
   const [bursts, setBursts] = useState<BurstItem[]>([]);
   const [notice, setNotice] = useState("");
+  const [pinOpen, setPinOpen] = useState(false);
+  const [pin, setPin] = useState("");
+  const [pinError, setPinError] = useState("");
+  const [unlocking, setUnlocking] = useState(false);
+  const isOwner = state.isOwner;
+  const writeConfigured = state.config?.writeConfigured ?? false;
+  const openUnlock = useCallback(() => {
+    setPanelOpen(true);
+    setTab("pet");
+    setPinOpen(true);
+    setPinError("");
+  }, []);
+  useEffect(() => {
+    const onUnlock = () => openUnlock();
+    window.addEventListener("pet-unlock-request", onUnlock);
+    return () => window.removeEventListener("pet-unlock-request", onUnlock);
+  }, [openUnlock]);
+  const guardOwner = useCallback((): boolean => {
+    if (isOwner) return true;
+    openUnlock();
+    setNotice(writeConfigured
+      ? "访客只能看小企鹅，主人输入 PIN 解锁后就能操作，90 天内不用再输。"
+      : "主人模式还没配置好：请先在 Vercel 后台填写服务端密钥和 PIN，当前只能看小企鹅。");
+    return false;
+  }, [isOwner, openUnlock, writeConfigured]);
+  const mutationError = useCallback((fallback: string) => (e: unknown) => {
+    if (e instanceof PetApiClientError) {
+      setNotice(e.message);
+      if (e.status === 401 || e.status === 503) openUnlock();
+    } else setNotice(fallback);
+  }, [openUnlock]);
+  const submitPin = async () => {
+    if (!pin.trim() || unlocking) return;
+    setUnlocking(true);
+    setPinError("");
+    try {
+      await api.unlock(pin.trim());
+      setPin("");
+      setPinOpen(false);
+      setNotice("解锁成功！这台设备 90 天内不用再输 PIN。");
+      say("主人回来啦，可以喂我打卡了", 3200);
+      await queryClient.invalidateQueries({ queryKey: ["state"] });
+    } catch (e) {
+      setPinError(e instanceof PetApiClientError ? e.message : "解锁失败了，再试一次。");
+    } finally { setUnlocking(false); }
+  };
   const bubbleTimer = useRef<number>(0);
 
   const say = useCallback((text: string, ms = 3400) => {
@@ -322,32 +368,32 @@ export function Pet({ state }: { state: State }) {
   const checkinMut = useMutation({
     mutationFn: () => api.checkin({}),
     onSuccess: (r) => handleResult(r, "checkin"),
-    onError: () => setNotice("打卡失败了，网络好像不太好，再试一次。"),
+    onError: mutationError("打卡失败了，网络好像不太好，再试一次。"),
   });
   const feedMut = useMutation({
     mutationFn: (food: "fish" | "noodle" | "icecream" | "milk") => api.feed({ food }),
     onSuccess: (r) => handleResult(r, "feed"),
-    onError: () => setNotice("喂食失败了，再试一次。"),
+    onError: mutationError("喂食失败了，再试一次。"),
   });
   const playMut = useMutation({
     mutationFn: (kind: PlayKey) => api.play({ kind }),
     onSuccess: (r) => handleResult(r, "play"),
-    onError: () => setNotice("陪玩失败了，再试一次。"),
+    onError: mutationError("陪玩失败了，再试一次。"),
   });
   const sleepMut = useMutation({
     mutationFn: (sleep: boolean) => api.sleepToggle({ sleep }),
     onSuccess: (r) => handleResult(r, "sleep"),
-    onError: () => setNotice("操作失败了，再试一次。"),
+    onError: mutationError("操作失败了，再试一次。"),
   });
   const renameMut = useMutation({
     mutationFn: (name: string) => api.renamePet({ name }),
     onSuccess: (r) => handleResult(r, "rename"),
-    onError: () => setNotice("改名失败了，再试一次。"),
+    onError: mutationError("改名失败了，再试一次。"),
   });
   const reminderMut = useMutation({
     mutationFn: (time: string) => api.setReminder({ time }),
     onSuccess: (r) => handleResult(r, "reminder"),
-    onError: () => setNotice("提醒设置失败了，再试一次。"),
+    onError: mutationError("提醒设置失败了，再试一次。"),
   });
 
   /* ---------- focus timer ---------- */
@@ -374,7 +420,8 @@ export function Pet({ state }: { state: State }) {
         window.clearInterval(focusTimer.current);
         setFocusRunning(false);
         setFocusLeft(m * 60000);
-        focusMut.mutate(m);
+        if (isOwner) focusMut.mutate(m);
+        else setNotice("专注完成！访客模式不记录经验，主人解锁后专注完成会给小企鹅加经验。");
       } else {
         setFocusLeft(remain);
       }
@@ -429,7 +476,7 @@ export function Pet({ state }: { state: State }) {
           ? "我生气了！今天任务还没完成，快开始学习，打卡领金币和食物哄我"
           : "学习时间到！学完打卡领金币和食物，我陪你专注一会儿吧", 5600);
         celebrate(false);
-        api.markReminded({}).catch(() => {});
+        if (petRef.current && isOwner) api.markReminded({}).catch(() => {});
       }
     };
     const id = window.setInterval(check, 30000);
@@ -522,6 +569,8 @@ export function Pet({ state }: { state: State }) {
                 <input
                   aria-label="小企鹅的名字"
                   defaultValue={pet.name}
+                  readOnly={!isOwner}
+                  title={isOwner ? "点这里可以改名" : "访客不能改名"}
                   key={pet.name}
                   {...FIELDS.renamePet.name}
                   className="w-28 rounded-lg bg-transparent px-1 font-display text-xl text-[var(--text)] outline-none focus:bg-[var(--surface)]"
@@ -593,22 +642,22 @@ export function Pet({ state }: { state: State }) {
 
               <div className="mt-4 grid grid-cols-4 gap-2">
                 <button type="button" aria-expanded={foodOpen} disabled={pet.sleeping}
-                  onClick={() => setFoodOpen((o) => !o)}
+                  onClick={() => { if (guardOwner()) setFoodOpen((o) => !o); }}
                   className={`rounded-2xl py-2.5 font-extrabold disabled:opacity-40 ${foodOpen ? "bg-[var(--red)] text-white" : "bg-[var(--surface2)]"}`}>
                   喂食
                 </button>
                 <button type="button" aria-expanded={playOpen} disabled={pet.sleeping}
-                  onClick={() => setPlayOpen((o) => !o)}
+                  onClick={() => { if (guardOwner()) setPlayOpen((o) => !o); }}
                   className={`rounded-2xl py-2.5 font-extrabold disabled:opacity-40 ${playOpen ? "bg-[var(--red)] text-white" : "bg-[var(--surface2)]"}`}>
                   陪玩
                 </button>
                 <button type="button" disabled={sleepMut.isPending}
-                  onClick={() => sleepMut.mutate(!pet.sleeping)}
+                  onClick={() => { if (guardOwner()) sleepMut.mutate(!pet.sleeping); }}
                   className={`rounded-2xl py-2.5 font-extrabold ${pet.sleeping ? "bg-[var(--navy)] text-white" : "bg-[var(--surface2)]"}`}>
                   {pet.sleeping ? "叫醒" : "睡觉"}
                 </button>
                 <button type="button" disabled={checkinMut.isPending}
-                  onClick={() => checkinMut.mutate()}
+                  onClick={() => { if (guardOwner()) checkinMut.mutate(); }}
                   className={`rounded-2xl py-2.5 font-extrabold ${pet.checkedToday ? "bg-[var(--green)] text-white" : "bg-[var(--red)] text-white"}`}>
                   {pet.checkedToday ? "已打卡 ✓" : "学习打卡"}
                 </button>
@@ -622,7 +671,7 @@ export function Pet({ state }: { state: State }) {
                     return (
                       <button key={f.key} type="button" disabled={feedMut.isPending}
                         aria-label={`喂${f.name}`}
-                        onClick={() => feedMut.mutate(f.key)}
+                        onClick={() => { if (guardOwner()) feedMut.mutate(f.key); }}
                         className={`rounded-2xl border-[1.5px] px-3 py-2.5 text-left ${cant ? "border-[var(--border)] opacity-55" : "border-[var(--border)] bg-[var(--surface2)]"}`}>
                         <span className="font-extrabold">{f.emoji} {f.name}</span>
                         {have > 0 && <span className="chip ml-1.5" style={{ background: "var(--green-soft)" }}>背包 ×{have}</span>}
@@ -640,7 +689,7 @@ export function Pet({ state }: { state: State }) {
                   {PLAYS_UI.map((pl) => (
                     <button key={pl.key} type="button" disabled={playMut.isPending}
                       aria-label={pl.name}
-                      onClick={() => playMut.mutate(pl.key)}
+                      onClick={() => { if (guardOwner()) playMut.mutate(pl.key); }}
                       className="rounded-2xl border-[1.5px] border-[var(--border)] bg-[var(--surface2)] px-3 py-2.5 text-left disabled:opacity-50">
                       <span className="font-extrabold">{pl.emoji} {pl.name}</span>
                       <small className="block text-[12px] font-bold text-[var(--dim)]">{pl.desc}</small>
@@ -649,10 +698,46 @@ export function Pet({ state }: { state: State }) {
                 </div>
               )}
 
-              {!state.isOwner && (
-                <p className="mt-3 rounded-2xl bg-[var(--amber-soft)] px-3 py-2.5 text-center text-[13px] font-extrabold">
-                  访客模式：这是 zoyare 的小企鹅，只能看它散步，喂食和打卡要主人来哦
-                </p>
+              {!isOwner && (
+                <div className="mt-3 rounded-2xl bg-[var(--amber-soft)] px-3 py-2.5 text-center">
+                  <p className="text-[13px] font-extrabold">
+                    {writeConfigured
+                      ? "访客模式：只能看小企鹅散步，主人解锁后才能喂食和打卡"
+                      : "主人模式待配置：请在 Vercel 后台填写服务端密钥和 PIN，当前只能看小企鹅"}
+                  </p>
+                  <button type="button" onClick={openUnlock} aria-expanded={pinOpen}
+                    className="mt-2 rounded-full bg-[var(--surface)] px-4 py-1.5 text-[13px] font-extrabold text-[var(--red)] active:scale-95">
+                    🔒 主人解锁
+                  </button>
+                  {pinOpen && (
+                    <div className="mt-2.5 flex items-center justify-center gap-2">
+                      <input
+                        aria-label="主人 PIN"
+                        type="password"
+                        inputMode="numeric"
+                        autoComplete="current-password"
+                        value={pin}
+                        onChange={(e) => setPin(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === "Enter") void submitPin(); }}
+                        placeholder="输入 PIN"
+                        className="w-32 rounded-full border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-center font-bold outline-none focus:border-[var(--red)]"
+                      />
+                      <button type="button" disabled={unlocking || !pin.trim()} onClick={() => void submitPin()}
+                        className="rounded-full bg-[var(--red)] px-4 py-1.5 text-[13px] font-extrabold text-white disabled:opacity-50">
+                        {unlocking ? "解锁中…" : "解锁"}
+                      </button>
+                    </div>
+                  )}
+                  {pinOpen && (
+                    <p className="mt-1.5 text-[12px] font-bold text-[var(--dim)]">
+                      解锁后这台设备记住 90 天，不用每次都输。
+                    </p>
+                  )}
+                  {pinError && <p role="alert" className="mt-1.5 text-[13px] font-extrabold text-[var(--red)]">{pinError}</p>}
+                </div>
+              )}
+              {isOwner && (
+                <p className="mt-3 text-center text-[12px] font-bold text-[var(--dim)]">🔓 主人模式 · 这台设备已记住</p>
               )}
               <p className="mt-3 text-center text-[13px] font-bold text-[var(--dim)]">{checkinLine}</p>
               {notice && (
@@ -696,7 +781,7 @@ export function Pet({ state }: { state: State }) {
                 <p className="text-[13px] text-[var(--dim)]">每天到这个时间还没打卡，我就冒出来喊你开始学习（页面开着时）。</p>
                 <div className="mt-2 flex items-center gap-2">
                   <label htmlFor="reminderTime" className="text-sm font-extrabold">提醒时间</label>
-                  <input id="reminderTime" type="time" value={pet.reminder}
+                  <input id="reminderTime" type="time" value={pet.reminder} disabled={!isOwner}
                     className="rounded-xl border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 font-bold"
                     onChange={(e) => { if (e.target.value) reminderMut.mutate(e.target.value); }} />
                 </div>

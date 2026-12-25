@@ -11,7 +11,7 @@ zoyare 的个人网站：可爱企鹅风，兼顾实习展示与学习记录。�
 - **Supabase**（开源，PostgreSQL）：宠物状态 / 打卡 / 学习日志云端保存，免费版够用
 - **Vercel**：部署，免费额度
 
-界面与 Muse 里的 Hello, Penguin 云端版逐行对齐（见 `ALIGNMENT.md`）。未配置 Supabase 时，宠物数据自动回退到浏览器 `localStorage`。
+界面与 Muse 里的 Hello, Penguin 云端版逐行对齐（见 `ALIGNMENT.md`）。数据共用安全版：Supabase 是唯一数据源，访客只读，主人用 PIN 解锁（记住设备 90 天），写操作走 Vercel 服务端 API。
 
 ## 本地运行
 
@@ -31,7 +31,23 @@ npm test      # 宠物逻辑回归测试（隔离数据）
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY` = anon public key
 5. 在 Vercel 里 Redeploy 一次即可；打卡后在 Supabase 的 `pet_state` 表能看到数据即成功。
 
-> 注意：anon key 是公开密钥，可以放前端；不要把 `service_role` key 放进来。表里只存宠物/打卡这类非敏感数据。
+> 注意：anon/publishable key 是公开密钥，可以放前端；安全迁移后它只能读数据。`service_role` key 绝不能放前端或 GitHub，只能填 Vercel 服务端环境变量（见下一节）。
+
+## 配置安全版主人模式（访客只读，必填）
+
+正式版读状态公开，打卡/喂食/陪玩/写日志/AI 聊天都要主人身份：浏览器输一次 PIN 后 Cookie 记住设备 90 天；Muse 云端版服务端用同步密钥调用同一 API。
+
+1. 打开 Supabase 项目 **Project Settings → API Keys**，复制 `service_role` secret key（不要发聊天、不要截图外传）。
+2. 打开 Vercel 项目 **Settings → Environment Variables**，逐个添加（勾选 Production / Preview / Development）：
+   - `SUPABASE_SERVICE_ROLE_KEY` = 上一步复制的 service_role key
+   - `PET_OWNER_PIN` = 你自己定的主人 PIN（建议 6 位以上数字）
+   - `PET_SYNC_SECRET` = 自己编一串 32 位以上的随机字符（云端版同步调用和 Cookie 签名用）
+   - 可选 `PET_COOKIE_SECRET`：不填则用 `PET_SYNC_SECRET` 签名 Cookie
+3. 在 Vercel 里 **Redeploy** 一次。
+4. 打开正式版，点小企鹅面板里的「🔒 主人解锁」，输入 PIN，实际测试一次喂食/陪玩/写日志能成功。
+5. 确认第 4 步成功后，再到 Supabase **SQL Editor** 执行 `supabase/security-migration.sql`，把数据库权限收紧为访客只读。**顺序不要反**：先执行 SQL 而服务端密钥没配好，会把主人锁在门外。
+
+未完成上面配置时，站点仍可打开看小企鹅，面板会提示「主人模式待配置」，写操作会被服务端拒绝（不会静默回退到访客可写）。
 
 ## 配置 DeepSeek AI 聊天（可选）
 

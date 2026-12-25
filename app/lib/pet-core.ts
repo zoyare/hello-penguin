@@ -1,0 +1,500 @@
+// Hello, Penguin 宠物业务核心：正式版前端本地问答与 Vercel 服务端 API 共用。
+// 这里只做纯 Store 变换，不读 env、不访问网络/浏览器存储，避免前后端规则漂移。
+
+const PLAN_START = "2026-12-28";
+const PLAN_DAYS = 84;
+
+export const FOODS = {
+  fish: { emoji: "🐟", name: "小鱼干", price: 8, hunger: 22, mood: 4, energy: 0, tag: "最爱",
+    lines: ["小鱼干！我的最爱，嘎嘣脆", "鱼香味一出来我就精神啦", "这一口下去，学习都有劲了", "小鱼干万岁，再来一条也不嫌多"] },
+  noodle: { emoji: "🍜", name: "热汤面", price: 18, hunger: 38, mood: 8, energy: 2, tag: "最顶饱",
+    lines: ["热汤面！zoyare 也爱吃面，我们口味一致", "呼噜呼噜，肚子一下就暖和了", "这一碗下去，顶饱一整晚", "面条滑溜溜，汤也好喝"] },
+  icecream: { emoji: "🍦", name: "冰淇淋", price: 12, hunger: 8, mood: 16, energy: 4, tag: "心情大涨",
+    lines: ["冰冰凉凉，抖一下也要吃完", "甜甜的，心情直接拉满", "哇，好冰！但是好开心", "冰淇淋是奖励自己的小确幸"] },
+  milk: { emoji: "🥛", name: "热牛奶", price: 10, hunger: 12, mood: 6, energy: 10, tag: "暖呼呼补精力",
+    lines: ["热牛奶下肚，暖暖的，有力气了", "喝完浑身暖呼呼，精力回来啦", "奶香味好治愈，适合睡前一杯", "咕嘟咕嘟，补充能量完成"] },
+} as const;
+
+export const PLAYS = {
+  pat: { emoji: "🖐️", name: "摸摸头", mood: 8, energy: -1, hunger: 0, minEnergy: 0, exp: 2,
+    lines: ["嘿嘿，摸摸头最舒服啦", "再摸一下，我就乖乖陪你学习", "头顶暖暖的，心情变好了", "被摸头的小企鹅最幸福"] },
+  skate: { emoji: "⛸️", name: "陪滑冰", mood: 16, energy: -10, hunger: -4, minEnergy: 15, exp: 4,
+    lines: ["滑起来啦，冰面是我的主场", "看我转弯，稳稳的", "陪你滑一圈，烦恼全甩掉", "冰上小企鹅，速度拉满"] },
+  toss: { emoji: "🐟", name: "抛接小鱼", mood: 13, energy: -6, hunger: -3, minEnergy: 10, exp: 3,
+    lines: ["接住啦！反应超快", "再抛高一点，我接得住", "小鱼飞过来，我跳起来接", "抛接成功，默契满分"] },
+  spin: { emoji: "🌀", name: "转圈圈", mood: 11, energy: -5, hunger: -2, minEnergy: 10, exp: 3,
+    lines: ["转圈圈！晕乎乎也开心", "一圈两圈，心情转好啦", "看我转得稳不稳", "转完这一圈，继续陪你学习"] },
+} as const;
+export type PlayKey = keyof typeof PLAYS;
+export type FoodKey = keyof typeof FOODS;
+const FOOD_KEYS = Object.keys(FOODS) as FoodKey[];
+
+export function shanghaiNow(): { date: string; hour: number; minute: number } {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hour12: false,
+  }).formatToParts(new Date());
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "00";
+  return {
+    date: `${get("year")}-${get("month")}-${get("day")}`,
+    hour: Number(get("hour")) % 24,
+    minute: Number(get("minute")),
+  };
+}
+export function addDays(dateStr: string, n: number): string {
+  const [y = 2026, m = 1, d = 1] = dateStr.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + n));
+  return dt.toISOString().slice(0, 10);
+}
+export function dayDiff(a: string, b: string): number {
+  return Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400000);
+}
+const clamp100 = (v: number) => Math.max(0, Math.min(100, v));
+
+export interface PetRow {
+  name: string; hunger: number; mood: number; energy: number;
+  level: number; exp: number; sleeping: number; coins: number;
+  invFish: number; invNoodle: number; invIcecream: number; invMilk: number;
+  reminder: string; lastRemindDate: string; economySince: string;
+  angry: number; angryDays: number; angryPenaltyDate: string;
+  missedDates: string; lastTs: number;
+}
+export interface LogRow { id: number; date: string; title: string; body: string; tags: string; checkText: string }
+export interface ChatRow { id: number; role: "me" | "pet"; text: string }
+export interface Store { pet: PetRow; checkins: string[]; logs: LogRow[]; chat: ChatRow[]; nextLogId: number; nextChatId: number }
+
+export interface PetView {
+  name: string; hunger: number; mood: number; energy: number;
+  level: number; exp: number; expNeed: number;
+  sleeping: boolean; coins: number;
+  inventory: { fish: number; noodle: number; icecream: number; milk: number };
+  reminder: string; angry: boolean; angryDays: number;
+  checkedToday: boolean; streak: number; totalCheckins: number;
+  today: string; planDayIndex: number;
+}
+export interface PetConfigStatus {
+  writeConfigured: boolean;
+  authConfigured: boolean;
+  missing: string[];
+}
+export interface State {
+  pet: PetView; checkins: string[]; logs: LogRow[]; chat: ChatRow[]; isOwner: boolean;
+  config?: PetConfigStatus;
+}
+export interface ActionResult { ok: boolean; message: string; say: string; pet: PetView; leveled: boolean; effect?: string[]; anim?: string }
+
+export function defaultPet(): PetRow {
+  return {
+    name: "小企鹅", hunger: 80, mood: 85, energy: 90, level: 1, exp: 0,
+    sleeping: 0, coins: 0, invFish: 0, invNoodle: 0, invIcecream: 0, invMilk: 0,
+    reminder: "09:30", lastRemindDate: "", economySince: shanghaiNow().date,
+    angry: 0, angryDays: 0, angryPenaltyDate: "", missedDates: "[]", lastTs: Date.now(),
+  };
+}
+export function defaultStore(): Store {
+  return { pet: defaultPet(), checkins: [], logs: [], chat: [], nextLogId: 1, nextChatId: 1 };
+}
+
+/** 旧版简化站状态迁移：checkins 对象、bag 背包、coins/exp 一并保留，
+ *  避免丢打卡记录导致同一天重复发奖（60 金币事件根源）。 */
+export function migrateOldStore(old: Record<string, unknown>): Store {
+  const s = defaultStore();
+  if (typeof old.coins === "number") s.pet.coins = old.coins;
+  if (Array.isArray(old.checkins)) s.checkins = old.checkins as string[];
+  else if (old.checkins && typeof old.checkins === "object") {
+    s.checkins = Object.keys(old.checkins as Record<string, unknown>)
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+  }
+  if (old.bag && typeof old.bag === "object") {
+    const bag = old.bag as Record<string, unknown>;
+    const byName: Record<string, FoodKey> = { "小鱼干": "fish", "热汤面": "noodle", "冰淇淋": "icecream", "热牛奶": "milk" };
+    for (const [name, n] of Object.entries(bag)) {
+      const k = byName[name];
+      if (k && typeof n === "number" && n > 0) setInventory(s.pet, k, Math.floor(n));
+    }
+  }
+  if (typeof old.exp === "number") s.pet.exp = old.exp;
+  if (typeof old.level === "number" && old.level > 0) s.pet.level = old.level;
+  if (typeof old.name === "string" && old.name) s.pet.name = old.name;
+  return s;
+}
+
+/* ---------- pet logic (ported from cloud actions.ts) ---------- */
+export function applyDecay(pet: PetRow): void {
+  const hours = Math.min(18, Math.max(0, (Date.now() - (pet.lastTs || Date.now())) / 3600000));
+  if (hours <= 0) return;
+  if (pet.sleeping) {
+    pet.energy = clamp100(pet.energy + 30 * hours);
+    pet.hunger = clamp100(pet.hunger - 1.5 * hours);
+    pet.mood = clamp100(pet.mood + 3 * hours);
+    if (pet.energy >= 98) pet.sleeping = 0;
+  } else {
+    pet.hunger = clamp100(pet.hunger - 5 * hours);
+    pet.energy = clamp100(pet.energy - 4.5 * hours);
+    pet.mood = clamp100(pet.mood - 3.5 * hours);
+    if (pet.hunger < 20) pet.mood = clamp100(pet.mood - 3 * hours);
+    if (pet.energy < 15) pet.mood = clamp100(pet.mood - 2 * hours);
+  }
+}
+export function streakOf(dates: string[], today: string): number {
+  const set = new Set(dates);
+  let cursor = set.has(today) ? today : addDays(today, -1);
+  let s = 0;
+  while (set.has(cursor)) { s++; cursor = addDays(cursor, -1); }
+  return s;
+}
+export function evaluateAnger(pet: PetRow, dates: string[]): void {
+  const { date: today, hour } = shanghaiNow();
+  const from = pet.economySince > PLAN_START ? pet.economySince : PLAN_START;
+  const set = new Set(dates);
+  let missed: string[] = [];
+  try { missed = JSON.parse(pet.missedDates) as string[]; } catch { missed = []; }
+  for (let d = from; d < today; d = addDays(d, 1)) {
+    if (!set.has(d) && !missed.includes(d)) {
+      missed.push(d);
+      pet.mood = clamp100(pet.mood - 20);
+    }
+  }
+  pet.missedDates = JSON.stringify(missed.slice(-120));
+  let missedStreak = 0;
+  let cursor = addDays(today, -1);
+  while (cursor >= from && !set.has(cursor)) { missedStreak++; cursor = addDays(cursor, -1); }
+  const eveningAngry = today >= PLAN_START && pet.economySince < today && !set.has(today) && hour >= 21;
+  if (eveningAngry && pet.angryPenaltyDate !== today) {
+    pet.angryPenaltyDate = today;
+    pet.mood = clamp100(pet.mood - 10);
+  }
+  pet.angry = !set.has(today) && (missedStreak > 0 || eveningAngry) ? 1 : 0;
+  pet.angryDays = missedStreak;
+}
+export function gainExp(pet: PetRow, n: number): boolean {
+  pet.exp += n;
+  let leveled = false;
+  while (pet.exp >= 40 + (pet.level - 1) * 30) {
+    pet.exp -= 40 + (pet.level - 1) * 30;
+    pet.level++;
+    leveled = true;
+  }
+  return leveled;
+}
+export function inventoryOf(pet: PetRow): Record<FoodKey, number> {
+  return { fish: pet.invFish, noodle: pet.invNoodle, icecream: pet.invIcecream, milk: pet.invMilk };
+}
+export function setInventory(pet: PetRow, key: FoodKey, value: number): void {
+  if (key === "fish") pet.invFish = value;
+  else if (key === "noodle") pet.invNoodle = value;
+  else if (key === "icecream") pet.invIcecream = value;
+  else pet.invMilk = value;
+}
+export function inventoryText(pet: PetRow): string {
+  const inv = inventoryOf(pet);
+  const parts = FOOD_KEYS.filter((k) => inv[k] > 0).map((k) => `${FOODS[k].name} ×${inv[k]}`);
+  return parts.length ? parts.join(" · ") : "背包空空，完成今天任务打卡领食物";
+}
+export function toView(pet: PetRow, dates: string[]): PetView {
+  const today = shanghaiNow().date;
+  return {
+    name: pet.name,
+    hunger: Math.round(pet.hunger), mood: Math.round(pet.mood), energy: Math.round(pet.energy),
+    level: pet.level, exp: pet.exp, expNeed: 40 + (pet.level - 1) * 30,
+    sleeping: !!pet.sleeping, coins: pet.coins,
+    inventory: inventoryOf(pet),
+    reminder: pet.reminder, angry: !!pet.angry, angryDays: pet.angryDays,
+    checkedToday: dates.includes(today),
+    streak: streakOf(dates, today),
+    totalCheckins: dates.length,
+    today,
+    planDayIndex: dayDiff(today, PLAN_START),
+  };
+}
+export function refreshStore(s: Store): { s: Store; pet: PetRow; dates: string[]; view: PetView } {
+  applyDecay(s.pet);
+  evaluateAnger(s.pet, s.checkins);
+  s.pet.lastTs = Date.now();
+  return { s, pet: s.pet, dates: s.checkins, view: toView(s.pet, s.checkins) };
+}
+export function normalizeStore(raw: unknown): Store {
+  if (raw && typeof raw === "object" && (raw as Store).pet) {
+    return { ...defaultStore(), ...(raw as Store) };
+  }
+  if (raw && typeof raw === "object") return migrateOldStore(raw as Record<string, unknown>);
+  return defaultStore();
+}
+export function stateFromStore(s: Store, isOwner: boolean, config?: PetConfigStatus): State {
+  const { view } = refreshStore(s);
+  const logs = [...s.logs].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  return { pet: view, checkins: s.checkins, logs, chat: s.chat.slice(-50), isOwner, config };
+}
+
+/* ---------- core operations ---------- */
+export interface CheckinOutcome extends ActionResult {
+  checkinInsert?: { checkin_date: string; reward_coins: number; food: FoodKey };
+}
+export function applyCheckin(s: Store, checkinTableHasToday = false): CheckinOutcome {
+  const { pet, dates } = refreshStore(s);
+  const today = shanghaiNow().date;
+  // 双保险：checkins 表里已有今天记录（别的标签/设备先打的）就不重复发奖
+  if (!dates.includes(today) && checkinTableHasToday) {
+    s.checkins = [...dates, today].sort();
+    const msg = `今天已经打卡过啦，奖励也领过啦，累计 ${s.checkins.length} 天。现在有 ${pet.coins} 金币，背包：${inventoryText(pet)}。明天完成任务再领，我盯着你哦。`;
+    return { ok: false, message: msg, say: "今天已经打卡过啦，奖励也领过啦", pet: toView(pet, s.checkins), leveled: false };
+  }
+  if (dates.includes(today)) {
+    const msg = `今天已经打卡过啦，奖励也领过啦，累计 ${dates.length} 天。现在有 ${pet.coins} 金币，背包：${inventoryText(pet)}。明天完成任务再领，我盯着你哦。`;
+    return { ok: false, message: msg, say: "今天已经打卡过啦，奖励也领过啦", pet: toView(pet, dates), leveled: false };
+  }
+  const wasAngry = !!pet.angry;
+  const angryDays = pet.angryDays;
+  const newDates = [...dates, today].sort();
+  const streak = streakOf(newDates, today);
+  const bonus = streak >= 7 ? 10 : streak >= 3 ? 5 : 0;
+  const coinReward = 30 + bonus;
+  const roll = Math.random();
+  const giftKey: FoodKey = roll < 0.4 ? "fish" : roll < 0.6 ? "noodle" : roll < 0.8 ? "icecream" : "milk";
+  const gift = FOODS[giftKey];
+  pet.coins += coinReward;
+  setInventory(pet, giftKey, inventoryOf(pet)[giftKey] + 1);
+  pet.sleeping = 0;
+  pet.angry = 0; pet.angryDays = 0;
+  pet.mood = clamp100(pet.mood + (wasAngry ? 28 : 15));
+  const leveled = gainExp(pet, 20);
+  s.checkins = newDates;
+  pet.lastTs = Date.now();
+  const dayIndex = dayDiff(today, PLAN_START);
+  const phase = dayIndex < 0 ? "before" : dayIndex < PLAN_DAYS ? "during" : "after";
+  const rewardText = `领到 ${coinReward} 金币${bonus ? `（含连续 ${streak} 天奖励 ${bonus}）` : ""} + ${gift.emoji}${gift.name} ×1，现在共 ${pet.coins} 金币`;
+  const head = wasAngry
+    ? `哼，算你把任务补上了，我消气啦${angryDays > 0 ? `（之前 ${angryDays} 天没打卡，下次别让我生气）` : ""}！`
+    : phase === "before" ? "热身打卡成功！" : "打卡成功！";
+  const tail = phase === "during"
+    ? "学习日志的热力图已经点亮今天啦。"
+    : phase === "before"
+      ? "12 月 28 日开工后，每次打卡都会点亮学习日志的热力图；哪天没打卡，我可是会生气的。"
+      : "计划虽然走完了，坚持打卡的习惯继续保持，我陪你冲刺投递。";
+  const message = `${head}累计 ${newDates.length} 天${streak > 1 ? `，连续 ${streak} 天` : ""}。${rewardText}，背包：${inventoryText(pet)}。${tail}zoyare 太棒了，休息一下，陪我玩会儿？`;
+  const say = wasAngry ? `哼…算你补上了，我消气啦！${rewardText}`
+    : phase === "before" ? `热身打卡成功！${rewardText}` : `打卡成功！${rewardText}`;
+  return { ok: true, message, say, pet: toView(pet, newDates), leveled, checkinInsert: { checkin_date: today, reward_coins: coinReward, food: giftKey } };
+}
+
+export function applyFeed(s: Store, key: FoodKey): ActionResult {
+  const { pet, dates } = refreshStore(s);
+  const food = FOODS[key];
+  const view = () => toView(pet, dates);
+  if (pet.sleeping) return { ok: false, message: "我睡着啦，先叫醒我再喂食吧。", say: "Zzz…睡着了吃不了，先叫醒我", pet: view(), leveled: false };
+  if (pet.hunger >= 96) return { ok: false, message: "肚子已经圆滚滚啦，晚点再喂我吧。", say: "吃不下了，肚子圆滚滚的", pet: view(), leveled: false };
+  let payText: string;
+  const have = inventoryOf(pet)[key];
+  if (have > 0) {
+    setInventory(pet, key, have - 1);
+    payText = `吃了背包里的${food.name}，背包还剩 ${have - 1} 份`;
+  } else if (pet.coins >= food.price) {
+    pet.coins -= food.price;
+    payText = `花了 ${food.price} 金币买${food.name}，还剩 ${pet.coins} 金币`;
+  } else {
+    const checked = dates.includes(shanghaiNow().date);
+    return {
+      ok: false,
+      message: `金币不够啦：${food.name}要 ${food.price} 金币，你只有 ${pet.coins} 金币，背包里也没有。金币和食物只能靠完成每天的学习任务打卡获得${checked ? "，今天的奖励已经领过啦，明天完成任务再来。" : "，完成今天的任务打卡就能领 30 金币 + 1 份随机食物。"}`,
+      say: "金币不够啦！完成今天学习任务打卡领金币",
+      pet: view(), leveled: false,
+    };
+  }
+  const before = { hunger: pet.hunger, mood: pet.mood, energy: pet.energy };
+  pet.hunger = clamp100(pet.hunger + food.hunger);
+  pet.mood = clamp100(pet.mood + food.mood);
+  pet.energy = clamp100(pet.energy + food.energy);
+  const leveled = gainExp(pet, 2);
+  pet.lastTs = Date.now();
+  const line = food.lines[Math.floor(Math.random() * food.lines.length)] ?? food.lines[0];
+  const effect = [
+    `饱腹 +${Math.round(pet.hunger - before.hunger)}`,
+    ...(pet.mood > before.mood ? [`心情 +${Math.round(pet.mood - before.mood)}`] : []),
+    ...(pet.energy > before.energy ? [`精力 +${Math.round(pet.energy - before.energy)}`] : []),
+  ];
+  return {
+    ok: true,
+    message: `${line}（${food.tag} · ${payText}，饱腹 ${Math.round(pet.hunger)}）${pet.angry ? "不过喂食哄不好我，完成今天的学习任务打卡我才消气。" : ""}`,
+    say: pet.angry ? `${line}…但我还在生气哦` : line,
+    pet: view(), leveled, effect, anim: `feed-${key}`,
+  };
+}
+
+export function applyPlay(s: Store, kind: PlayKey = "pat"): ActionResult {
+  const { pet, dates } = refreshStore(s);
+  const view = () => toView(pet, dates);
+  const play = PLAYS[kind] ?? PLAYS.pat;
+  if (pet.sleeping) return { ok: false, message: "我睡着啦，梦里正在玩雪。叫醒我再陪玩吧。", say: "Zzz…梦里在玩雪", pet: view(), leveled: false };
+  if (pet.angry) return { ok: false, message: "哼，我还在生气，不想玩。完成今天的学习任务打卡，领到金币和食物，我就消气陪你玩。", say: "哼，生气中不想玩。先完成今天任务打卡哄我", pet: view(), leveled: false };
+  if (pet.energy < play.minEnergy) return { ok: false, message: `我太累啦，精力只有 ${Math.round(pet.energy)}，${play.name}要等睡醒恢复精力再玩。可以先摸摸头，或者让我睡觉。`, say: "太累了…想先睡觉恢复精力", pet: view(), leveled: false };
+  const before = { mood: pet.mood, energy: pet.energy };
+  pet.mood = clamp100(pet.mood + play.mood);
+  pet.energy = clamp100(pet.energy + play.energy);
+  pet.hunger = clamp100(pet.hunger + play.hunger);
+  const leveled = gainExp(pet, play.exp);
+  pet.lastTs = Date.now();
+  const line = play.lines[Math.floor(Math.random() * play.lines.length)] ?? play.lines[0];
+  const effect = [
+    ...(pet.mood > before.mood ? [`心情 +${Math.round(pet.mood - before.mood)}`] : []),
+    ...(pet.energy < before.energy ? [`精力 ${Math.round(pet.energy - before.energy)}`] : []),
+  ];
+  return { ok: true, message: `${line}（${play.name} · 心情 ${Math.round(pet.mood)}）`, say: line, pet: view(), leveled, effect, anim: `play-${kind}` };
+}
+
+export function applySleepToggle(s: Store, sleep: boolean): ActionResult {
+  const { pet, dates } = refreshStore(s);
+  const view = () => toView(pet, dates);
+  if (sleep && pet.sleeping) return { ok: false, message: "我已经睡着啦，Zzz…", say: "Zzz…", pet: view(), leveled: false };
+  if (!sleep && !pet.sleeping) return { ok: false, message: "我醒着呢，精神得很！", say: "我醒着呢！", pet: view(), leveled: false };
+  pet.sleeping = sleep ? 1 : 0;
+  pet.lastTs = Date.now();
+  return sleep
+    ? { ok: true, message: "晚安，我眯一会儿。精力恢复满了我会自己醒，面板里也能叫醒我。", say: "晚安，我眯一会儿恢复精力", pet: view(), leveled: false }
+    : { ok: true, message: "睡饱啦，精力满满！开始学习吧。", say: "睡饱啦，精力满满！", pet: view(), leveled: false };
+}
+
+
+/* ---------- local chat fallback (commands execute for real) ---------- */
+export interface LocalReplyPet {
+  coins: number; hunger: number; mood: number; energy: number; level: number; angry: boolean;
+  inventoryText: string;
+}
+export function localReply(t: string, pet: LocalReplyPet, dates: string[]): string {
+  const now = shanghaiNow();
+  const today = now.date;
+  const dayIndex = dayDiff(today, PLAN_START);
+  if (/几号|日期|星期|周几|几点|时间|今天是/.test(t)) {
+    const [y = 2026, m = 1, d = 1] = today.split("-").map(Number);
+    const weekday = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"][
+      new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+    ];
+    const hh = String(now.hour).padStart(2, "0");
+    const mm = String(now.minute).padStart(2, "0");
+    return `我有内置时钟哦 🐧 现在是北京时间 ${today} ${weekday} ${hh}:${mm}。`;
+  }
+  if (/金币|背包|钱包/.test(t))
+    return `你有 ${pet.coins} 金币，背包：${pet.inventoryText}。金币和食物只能靠每天学习打卡领哦（30 金币 + 1 份随机食物）。`;
+  if (/今天学什么|学什么|任务/.test(t)) {
+    if (dayIndex < 0) return `12 月 28 日正式开工，还有 ${-dayIndex} 天。第一天学函数、列表、字典与 JSON，独立任务是命令行学习任务管理器。先热身打卡也可以哦。`;
+    if (dayIndex < 14) return `今天是计划第 ${dayIndex + 1} 天，去学习日志页看今天的详细任务和验收标准。记住：跟敲理解 → 关掉教程空白重写 → 改一个需求变式。`;
+    if (dayIndex < PLAN_DAYS) return `今天是计划第 ${dayIndex + 1} 天 / 84 天，第 ${Math.floor(dayIndex / 7) + 1} 周。按路线图推进，学完记得打卡领金币喂我。`;
+    return "12 周计划已经走完啦，接下来是简历与投递冲刺，我陪你。";
+  }
+  if (/河南|足球/.test(t)) return "河南队，加油！⚽ zoyare 是河南队球迷，也支持德国队和英格兰队。比赛日最开心。";
+  if (/笑话/.test(t)) return "为什么企鹅不用上网？因为它已经在冰（bing）上了。🐧";
+  if (/你饿|饿不饿|想吃/.test(t))
+    return pet.hunger < 40 ? `有点饿啦，饱腹只有 ${Math.round(pet.hunger)}。完成今天任务打卡领食物喂我吧。` : `还不饿，饱腹 ${Math.round(pet.hunger)}，肚子圆滚滚的。`;
+  if (/状态|怎么样/.test(t))
+    return `饱腹 ${Math.round(pet.hunger)}、心情 ${Math.round(pet.mood)}、精力 ${Math.round(pet.energy)}，Lv.${pet.level}，${pet.coins} 金币，累计打卡 ${dates.length} 天${pet.angry ? "。而且我在生气，快打卡哄我！" : "。"}`;
+  if (/你好|hi|hello/i.test(t)) return "你好呀 zoyare 🐧 问我「今天学什么」，或者说「打卡」「喂我吃面」，我都能真的执行哦。";
+  const math = t.match(/(\d+(?:\.\d+)?)\s*([+\-*/x×])\s*(\d+(?:\.\d+)?)/);
+  if (math) {
+    const a = Number(math[1]); const b = Number(math[3]); const op = math[2];
+    const r = op === "+" ? a + b : op === "-" ? a - b : op === "/" ? (b === 0 ? NaN : a / b) : a * b;
+    return Number.isNaN(r) ? "除数不能是 0 哦。" : `${a} ${op} ${b} = ${Math.round(r * 100) / 100}。算完啦，继续学习吧。`;
+  }
+  return "唔，这个我还不太懂。问我「今天学什么」「我有多少金币」，或者说「打卡」「喂我吃面」「陪我玩」，我都能真的执行。";
+}
+
+
+export function applyRenamePet(s: Store, name: string): ActionResult {
+  const { pet, dates } = refreshStore(s);
+  pet.name = name.trim().slice(0, 12) || pet.name;
+  pet.lastTs = Date.now();
+  return { ok: true, message: `好呀，以后就叫我${pet.name}`, say: `好呀，以后就叫我${pet.name}`, pet: toView(pet, dates), leveled: false };
+}
+export function applySetReminder(s: Store, time: string): ActionResult {
+  const { pet, dates } = refreshStore(s);
+  pet.reminder = time;
+  pet.lastRemindDate = "";
+  pet.lastTs = Date.now();
+  return { ok: true, message: `好，每天 ${time} 还没打卡的话，我就冒出来喊你开始学习。`, say: `好，每天 ${time} 我喊你开始学习`, pet: toView(pet, dates), leveled: false };
+}
+export function applyMarkReminded(s: Store): { ok: boolean } {
+  refreshStore(s);
+  s.pet.lastRemindDate = shanghaiNow().date;
+  s.pet.lastTs = Date.now();
+  return { ok: true };
+}
+export function applyFocusComplete(s: Store, minutes: number): ActionResult {
+  const { pet, dates } = refreshStore(s);
+  pet.mood = clamp100(pet.mood + 10);
+  const leveled = gainExp(pet, minutes >= 25 ? 15 : 5);
+  pet.lastTs = Date.now();
+  const rest = minutes <= 5;
+  return {
+    ok: true,
+    message: rest ? "休息结束啦，继续加油！" : "专注完成！这一段学得很扎实。起来活动一下，喝口水；今天任务全部学完后打卡，就能领 30 金币 + 1 份随机食物喂我。",
+    say: rest ? "休息结束，继续加油" : "专注完成！学完记得打卡领金币和食物",
+    pet: toView(pet, dates), leveled,
+  };
+}
+export function applyAddLog(s: Store, args: Omit<LogRow, "id">): { id: number; log: LogRow } {
+  refreshStore(s);
+  const row: LogRow = { id: s.nextLogId++, ...args };
+  s.logs.push(row);
+  return { id: row.id, log: row };
+}
+export function applyUpdateLog(s: Store, args: LogRow): { ok: boolean; log?: LogRow } {
+  refreshStore(s);
+  const i = s.logs.findIndex((l) => l.id === args.id);
+  if (i < 0) return { ok: false };
+  s.logs[i] = { ...args };
+  return { ok: true, log: s.logs[i] };
+}
+export function applyDeleteLog(s: Store, id: number): { ok: boolean } {
+  refreshStore(s);
+  const before = s.logs.length;
+  s.logs = s.logs.filter((l) => l.id !== id);
+  return { ok: s.logs.length !== before };
+}
+export function appendChatMessages(s: Store, messages: { role: "me" | "pet"; text: string }[]): ChatRow[] {
+  refreshStore(s);
+  const rows = messages.map((m) => ({ id: s.nextChatId++, role: m.role, text: m.text }));
+  s.chat.push(...rows);
+  s.chat = s.chat.slice(-100);
+  return rows;
+}
+
+export type ChatCommand =
+  | { type: "checkin" }
+  | { type: "feed"; food: FoodKey }
+  | { type: "openFood" }
+  | { type: "play"; kind: PlayKey }
+  | { type: "sleep"; sleep: boolean }
+  | { type: "focus"; minutes: number }
+  | { type: "reminder"; time: string }
+  | { type: "free" };
+
+export function classifyChat(text: string): ChatCommand {
+  const t = text.trim();
+  const isCheckinCmd = !/打卡图|热力图|为什么|怎么|吗|？|\?/.test(t)
+    && /打卡|学完了|学完啦|学好了|任务.*完成|完成了.*任务|今天.*完成了/.test(t);
+  if (isCheckinCmd) return { type: "checkin" };
+  if (/喂|吃面|吃鱼|冰淇淋|雪糕|牛奶/.test(t) && !/你饿|饿不饿|想吃/.test(t)) {
+    if (/面/.test(t)) return { type: "feed", food: "noodle" };
+    if (/鱼/.test(t)) return { type: "feed", food: "fish" };
+    if (/冰淇淋|雪糕/.test(t)) return { type: "feed", food: "icecream" };
+    if (/牛奶/.test(t)) return { type: "feed", food: "milk" };
+    return { type: "openFood" };
+  }
+  if (/摸摸头|摸头|摸摸/.test(t)) return { type: "play", kind: "pat" };
+  if (/滑冰/.test(t)) return { type: "play", kind: "skate" };
+  if (/抛接|接小鱼|抛小鱼/.test(t)) return { type: "play", kind: "toss" };
+  if (/转圈/.test(t)) return { type: "play", kind: "spin" };
+  if (/陪我玩|陪玩|玩一会|玩耍|玩吧/.test(t)) return { type: "play", kind: "pat" };
+  if (/叫醒|醒醒/.test(t)) return { type: "sleep", sleep: false };
+  if (/睡觉|去睡|睡吧/.test(t)) return { type: "sleep", sleep: true };
+  if (/专注|番茄/.test(t)) {
+    const m = t.match(/(\d+)\s*分钟/);
+    return { type: "focus", minutes: m ? Math.max(1, Math.min(120, Number(m[1]))) : 25 };
+  }
+  if (/提醒/.test(t) && /(\d{1,2})[:：点](\d{2})?/.test(t)) {
+    const tm = t.match(/(\d{1,2})[:：点](\d{2})?/)!;
+    const hh = String(Math.min(23, Number(tm[1]))).padStart(2, "0");
+    const mm = String(Math.min(59, Number(tm[2] ?? 0))).padStart(2, "0");
+    return { type: "reminder", time: `${hh}:${mm}` };
+  }
+  return { type: "free" };
+}

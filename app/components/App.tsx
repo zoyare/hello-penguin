@@ -685,10 +685,15 @@ function StudyLog({ state }: { state: State }) {
             </button>
           ))}
         </div>
-        {state.isOwner && (
+        {state.isOwner ? (
           <button type="button" className="btn-red !px-4 !py-2 text-sm"
             onClick={() => { setEditing(null); setShowForm((s) => !s); }}>
             {showForm ? "收起" : "＋ 写日志"}
+          </button>
+        ) : (
+          <button type="button" className="btn-ghost !px-4 !py-2 text-sm"
+            onClick={() => window.dispatchEvent(new Event("pet-unlock-request"))}>
+            🔒 主人解锁后写日志
           </button>
         )}
       </div>
