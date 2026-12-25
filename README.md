@@ -11,7 +11,7 @@ zoyare 的个人网站：可爱企鹅风，兼顾实习展示与学习记录。�
 - **Supabase**（开源，PostgreSQL）：宠物状态 / 打卡 / 学习日志云端保存，免费版够用
 - **Vercel**：部署，免费额度
 
-未配置 Supabase 时，宠物数据自动回退到浏览器 `localStorage`，页面底部会注明。
+界面与 Muse 里的 Hello, Penguin 云端版逐行对齐（见 `ALIGNMENT.md`）。未配置 Supabase 时，宠物数据自动回退到浏览器 `localStorage`。
 
 ## 本地运行
 
@@ -28,7 +28,7 @@ npm run dev   # http://localhost:3000
 4. 在 Vercel 项目 **Settings → Environment Variables** 里添加：
    - `NEXT_PUBLIC_SUPABASE_URL` = Project URL
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY` = anon public key
-5. 在 Vercel 里 Redeploy 一次，页脚显示「宠物数据保存在 Supabase 云端」即成功。
+5. 在 Vercel 里 Redeploy 一次即可；打卡后在 Supabase 的 `pet_state` 表能看到数据即成功。
 
 > 注意：anon key 是公开密钥，可以放前端；不要把 `service_role` key 放进来。表里只存宠物/打卡这类非敏感数据。
 
