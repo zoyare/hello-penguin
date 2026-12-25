@@ -725,4 +725,11 @@ export const DICT: Record<string, string> = {
 "🧱 GitHub 贡献墙": "🧱 GitHub contribution wall",
 "少 → 多 · 数据来自 GitHub 公开贡献日历，服务端缓存 1 小时": "Less → more · GitHub public calendar, cached 1h",
 "❤️ 给 Pengu 送爱心": "❤️ Send Pengu a heart",
+"⏳ 重要日期倒计时": "⏳ Important dates",
+"按北京时间计算": "Beijing time",
+"12 周计划开工": "12-week plan starts",
+"考研成绩公布（预计）": "Exam results (expected)",
+"RAG 主项目启动": "RAG main project starts",
+"计划收官 · 开始投递": "Plan ends · start applying",
+"Pengu 生日": "Pengu's birthday",
 };

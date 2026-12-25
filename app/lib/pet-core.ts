@@ -12,6 +12,9 @@ const PLAN_DAYS = 84;
 export const QUIZ_DAILY_CAP = 3;
 export const QUIZ_REWARD_COINS = 5;
 
+import { normalizeCountdowns, type CountdownItem } from "./countdowns.ts";
+export type { CountdownItem };
+
 export const FOODS = {
   fish: { emoji: "🐟", name: "小鱼干", price: 8, hunger: 22, mood: 4, energy: 0, tag: "最爱",
     lines: ["小鱼干！我的最爱，嘎嘣脆", "鱼香味一出来我就精神啦", "这一口下去，学习都有劲了", "小鱼干万岁，再来一条也不嫌多"] },
@@ -170,6 +173,7 @@ export interface Store {
   messages?: MessageRow[]; nextMessageId?: number;
   outfit?: OutfitState;
   hearts?: HeartsState;
+  countdowns?: CountdownItem[]; nextCountdownId?: number;
 }
 
 export interface PetView {
@@ -202,6 +206,7 @@ export interface State {
   outfit: OutfitState;
   /** 访客爱心计数（不含设备哈希）。 */
   hearts: { total: number; today: number };
+  countdowns: CountdownItem[];
 }
 export interface ActionResult { ok: boolean; message: string; say: string; pet: PetView; leveled: boolean; effect?: string[]; anim?: string; newBadges?: BadgeView[] }
 
@@ -214,7 +219,7 @@ export function defaultPet(): PetRow {
   };
 }
 export function defaultStore(): Store {
-  return { pet: defaultPet(), checkins: [], logs: [], chat: [], nextLogId: 1, nextChatId: 1, mistakes: [], nextMistakeId: 1, messages: [], nextMessageId: 1, outfit: { owned: [], equipped: {} }, hearts: { total: 0, byDate: {}, devices: {} } };
+  return { pet: defaultPet(), checkins: [], logs: [], chat: [], nextLogId: 1, nextChatId: 1, mistakes: [], nextMistakeId: 1, messages: [], nextMessageId: 1, outfit: { owned: [], equipped: {} }, hearts: { total: 0, byDate: {}, devices: {} }, countdowns: [], nextCountdownId: 1 };
 }
 
 /** 旧版简化站状态迁移：checkins 对象、bag 背包、coins/exp 一并保留，
@@ -388,6 +393,8 @@ export function normalizeStore(raw: unknown): Store {
     s.nextMessageId = Math.max(messages.reduce((n, m) => Math.max(n, m.id), 0) + 1, Math.floor(Number(s.nextMessageId) || 1));
     s.outfit = normalizeOutfit(s.outfit);
     s.hearts = normalizeHearts(s.hearts);
+    s.countdowns = normalizeCountdowns(s.countdowns);
+    s.nextCountdownId = Math.max(1, Math.floor(Number(s.nextCountdownId) || 1));
     return s;
   }
   if (raw && typeof raw === "object") return migrateOldStore(raw as Record<string, unknown>);
@@ -409,6 +416,7 @@ export function stateFromStore(s: Store, isOwner: boolean, config?: PetConfigSta
       .sort((a, b) => b.id - a.id).slice(0, 100),
     outfit: normalizeOutfit(s.outfit),
     hearts: { total: normalizeHearts(s.hearts).total, today: normalizeHearts(s.hearts).byDate[view.today] ?? 0 },
+    countdowns: normalizeCountdowns(s.countdowns),
   };
 }
 
@@ -603,6 +611,28 @@ export function applyEquipOutfit(s: Store, slot: string, id: string): ActionResu
   s.outfit.equipped[sl] = id;
   pet.lastTs = Date.now();
   return { ok: true, message: `穿上「${item.name}」${item.emoji}`, say: `穿上${item.name}啦`, pet: view(), leveled: false, effect: [item.emoji] };
+}
+
+export function applyAddCountdown(s: Store, title: string, date: string, note: string): { ok: boolean; message: string; countdowns: CountdownItem[] } {
+  s.countdowns = normalizeCountdowns(s.countdowns);
+  const t = title.trim().slice(0, 40);
+  if (!t) return { ok: false, message: "倒计时标题不能为空。", countdowns: s.countdowns };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+    return { ok: false, message: "日期格式不正确，要用 YYYY-MM-DD。", countdowns: s.countdowns };
+  }
+  if (s.countdowns.length >= 20) return { ok: false, message: "自定义倒计时最多 20 个，先删掉旧的吧。", countdowns: s.countdowns };
+  const id = `custom-${s.nextCountdownId ?? 1}`;
+  s.nextCountdownId = (s.nextCountdownId ?? 1) + 1;
+  s.countdowns.push({ id, title: t, date, note: note.trim().slice(0, 80), builtin: false });
+  return { ok: true, message: `已添加倒计时「${t}」（${date}）`, countdowns: s.countdowns };
+}
+export function applyDeleteCountdown(s: Store, id: string): { ok: boolean; message: string; countdowns: CountdownItem[] } {
+  s.countdowns = normalizeCountdowns(s.countdowns);
+  const before = s.countdowns.length;
+  s.countdowns = s.countdowns.filter((x) => x.id !== id);
+  return s.countdowns.length < before
+    ? { ok: true, message: "倒计时已删除。", countdowns: s.countdowns }
+    : { ok: false, message: "没找到这个倒计时（内置节点不能删）。", countdowns: s.countdowns };
 }
 
 /* ---------- 乐观更新预测（前端点击瞬间反馈，服务端结果为准） ----------

@@ -119,3 +119,24 @@ test("5 爱心：设备每日5颗/间隔2秒/全站上限，计数真实累加",
   assert.equal(JSON.stringify(st.hearts).includes(hash), false);
 });
 console.log(`features4 cumulative: ${passed} passed`);
+
+import { countdownViews, BUILTIN_COUNTDOWNS } from "../app/lib/countdowns.ts";
+import { applyAddCountdown, applyDeleteCountdown } from "../app/lib/pet-core.ts";
+test("6 倒计时：内置节点/天数/生日循环/自定义增删与校验", () => {
+  assert.equal(BUILTIN_COUNTDOWNS.length, 6);
+  const views = countdownViews([], "2026-12-26");
+  const start = views.find(v => v.id === "plan-start");
+  assert.equal(start.days, 2); assert.equal(start.label, "还有 2 天");
+  assert.equal(views.find(v => v.id === "pengu-birthday").date, "2027-12-25", "生日过了倒数下一年");
+  assert.equal(countdownViews([], "2026-12-28").find(v => v.id === "plan-start").label, "就是今天 🎉");
+  const s = seed();
+  assert.equal(applyAddCountdown(s, "", "2027-05-01", "").ok, false);
+  assert.equal(applyAddCountdown(s, "投递截止", "bad", "").ok, false);
+  const added = applyAddCountdown(s, "投递截止", "2027-05-01", "别错过");
+  assert.equal(added.ok, true); assert.equal(added.countdowns[0].id, "custom-1");
+  assert.equal(applyDeleteCountdown(s, "plan-start").ok, false, "内置不能删");
+  assert.equal(applyDeleteCountdown(s, "custom-1").ok, true);
+  const app = readFileSync(new URL("../app/components/App.tsx", import.meta.url), "utf8");
+  assert.match(app, /重要日期倒计时/); assert.match(app, /state\.isOwner && \(/);
+});
+console.log(`features4 cumulative: ${passed} passed`);

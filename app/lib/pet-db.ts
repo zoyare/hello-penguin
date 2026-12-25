@@ -10,7 +10,7 @@ import {
   applyAddMistake, applyUpdateMistake, applyDeleteMistake, applyReviewMistake,
   applySubmitMessage, applyApproveMessage, applyDeleteMessage,
   evaluateBadges, badgeMetrics, isLocalFastQuestion, isInScopeQuestion, refusalReply,
-  defaultStore, inventoryText, applyGiveHeart, localReply, normalizeHearts, normalizeOutfit, OUTFITS, normalizeStore, refreshStore,
+  defaultStore, inventoryText, applyAddCountdown, applyDeleteCountdown, applyGiveHeart, localReply, normalizeHearts, normalizeOutfit, OUTFITS, normalizeStore, refreshStore,
   stateFromStore, toView,
   type ActionResult, type ChatRow, type FoodKey, type LogRow, type PlayKey,
   type State, type Store,
@@ -536,10 +536,10 @@ export function validateImportStore(raw: unknown): Store {
   const extra = normalizeStore({ pet, checkins, logs, chat, nextLogId, nextChatId, quiz, stats, badges,
     mistakes: Array.isArray(s.mistakes) ? s.mistakes : [], nextMistakeId: s.nextMistakeId,
     messages: Array.isArray(s.messages) ? s.messages : [], nextMessageId: s.nextMessageId,
-    outfit: normalizeOutfit(s.outfit), hearts: normalizeHearts(s.hearts) });
+    outfit: normalizeOutfit(s.outfit), hearts: normalizeHearts(s.hearts), countdowns: s.countdowns, nextCountdownId: s.nextCountdownId });
   return { pet, checkins: checkins as string[], logs, chat, nextLogId, nextChatId, quiz, stats, badges,
     mistakes: extra.mistakes, nextMistakeId: extra.nextMistakeId,
-    messages: extra.messages, nextMessageId: extra.nextMessageId, outfit: extra.outfit, hearts: extra.hearts };
+    messages: extra.messages, nextMessageId: extra.nextMessageId, outfit: extra.outfit, hearts: extra.hearts, countdowns: extra.countdowns, nextCountdownId: extra.nextCountdownId };
 }
 
 export interface ImportResult {
@@ -792,6 +792,16 @@ export async function executePetAction(
       let slot = typeof args.slot === "string" ? args.slot.slice(0, 20) : "";
       if (!slot && item) slot = OUTFITS.find((x) => x.id === item)?.slot ?? "";
       return transact((store) => ({ result: applyEquipOutfit(store, slot, item) }));
+    }
+    case "addCountdown": {
+      const title = strArg(args, "title", 40);
+      const date = strArg(args, "date", 10);
+      const note = typeof args.note === "string" ? args.note.slice(0, 80) : "";
+      return transact((store) => ({ result: applyAddCountdown(store, title, date, note) }));
+    }
+    case "deleteCountdown": {
+      const id = strArg(args, "id", 40);
+      return transact((store) => ({ result: applyDeleteCountdown(store, id) }));
     }
     case "setReminder": {
       const time = strArg(args, "time", 10);

@@ -12,6 +12,7 @@ import { applyLang, savedLang, type Lang } from "./i18n";
 import { weekStats } from "../lib/poster";
 import { overallProgress, skillRadar, weeklyProgress } from "../lib/progress";
 import { matchdayReminder } from "../lib/henan";
+import { countdownViews } from "../lib/countdowns";
 
 type Page = "home" | "projects" | "log" | "about";
 
@@ -329,6 +330,58 @@ function HeartsButton({ state }: { state: State }) {
   );
 }
 
+function CountdownCard({ state }: { state: State }) {
+  const views = countdownViews(state.countdowns ?? [], state.pet.today);
+  const queryClient = useQueryClient();
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["state"] });
+  const [title, setTitle] = useState("");
+  const [date, setDate] = useState("");
+  const [note, setNote] = useState("");
+  const [notice, setNotice] = useState("");
+  const addMut = useMutation({
+    mutationFn: () => api.addCountdown({ title: title.trim(), date, note: note.trim() }),
+    onSuccess: (r) => { setNotice(r.message); if (r.ok) { setTitle(""); setDate(""); setNote(""); invalidate(); } },
+    onError: () => setNotice("添加失败，再试一次。"),
+  });
+  const delMut = useMutation({
+    mutationFn: (id: string) => api.deleteCountdown({ id }),
+    onSuccess: (r) => { setNotice(r.message); invalidate(); },
+  });
+  const inputCls = "w-full rounded-xl border-[1.5px] border-[var(--border)] bg-[var(--surface2)] px-3 py-2 outline-none focus:border-[var(--red)]";
+  return (
+    <section className="card mt-5 p-5" aria-label="重要日期倒计时">
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <h2 className="font-display text-[22px]">⏳ 重要日期倒计时</h2>
+        <span className="text-sm font-bold text-[var(--dim)]">按北京时间计算</span>
+      </div>
+      <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+        {views.map((v) => (
+          <li key={v.id} className={`flex items-center gap-3 rounded-2xl border-[1.5px] border-[var(--border)] px-3.5 py-2.5 ${v.days < 0 ? "opacity-55" : "bg-[var(--ice-soft)]"}`}>
+            <div className="min-w-0 flex-1">
+              <b className="block truncate">{v.title}</b>
+              <small className="font-bold text-[var(--dim)]">{v.date}{v.note ? ` · ${v.note}` : ""}</small>
+            </div>
+            <span className={`shrink-0 rounded-full px-2.5 py-1 text-[13px] font-extrabold ${v.days === 0 ? "bg-[var(--red)] text-white" : v.days > 0 && v.days <= 7 ? "bg-[var(--red-soft)] text-[var(--red)]" : "bg-[var(--surface)] text-[var(--dim)]"}`}>{v.label}</span>
+            {state.isOwner && !v.builtin && (
+              <button type="button" aria-label={`删除倒计时 ${v.title}`} disabled={delMut.isPending}
+                onClick={() => delMut.mutate(v.id)} className="shrink-0 rounded-full bg-[var(--surface)] px-2 py-1 text-[12px] font-extrabold text-[var(--red)] active:scale-95">删</button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {state.isOwner && (
+        <form className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto_1fr_auto]" onSubmit={(e) => { e.preventDefault(); if (title.trim() && date) addMut.mutate(); }}>
+          <input aria-label="倒计时标题" value={title} maxLength={40} placeholder="自定义日期，如：实习投递截止" onChange={(e) => setTitle(e.target.value)} className={inputCls} />
+          <input aria-label="倒计时日期" type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
+          <input aria-label="倒计时备注" value={note} maxLength={80} placeholder="备注（可空）" onChange={(e) => setNote(e.target.value)} className={inputCls} />
+          <button type="submit" disabled={addMut.isPending || !title.trim() || !date} className="btn-red disabled:opacity-50">添加</button>
+        </form>
+      )}
+      {notice && <p role="status" className="mt-2 font-bold text-[var(--red)]">{notice}</p>}
+    </section>
+  );
+}
+
 /* ================= Home ================= */
 function Home({ state, go }: { state: State; go: (p: Page) => void }) {
   const pet = state.pet;
@@ -476,6 +529,7 @@ function Home({ state, go }: { state: State; go: (p: Page) => void }) {
         </div>
       </div>
 
+      <CountdownCard state={state} />
       <SectionTitle title="12 周路线图" sub="点任意一个阶段，看那几周学什么、产出什么" />
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="12 周路线图阶段">
         {ROAD.map((r, i) => (
