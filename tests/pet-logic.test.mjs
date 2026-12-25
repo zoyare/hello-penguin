@@ -3,7 +3,8 @@
 import assert from "node:assert";
 import { readFileSync } from "node:fs";
 import {
-  applyCheckin, applyFeed, applyPlay, classifyChat, migrateOldStore, stateFromStore,
+  applyCheckin, applyFeed, applyPlay, classifyChat, localReply, migrateOldStore,
+  optimisticFeed, optimisticPlay, stateFromStore,
 } from "../app/lib/pet-core.ts";
 
 function seedStore(petOverrides = {}, storeOverrides = {}) {
@@ -148,6 +149,48 @@ await test("生气时拒绝陪玩", async () => {
     assert.equal(st.pet.angry, true);
     assert.equal(applyPlay(s, "pat").ok, false);
   } finally { globalThis.Date = RealDate; }
+});
+
+await test("乐观更新：喂食/陪玩预测与服务端规则一致，拒绝不扣费", async () => {
+  const s = seedStore({ coins: 30, invFish: 1, hunger: 50, mood: 50, energy: 90 });
+  const st = stateFromStore(s, true);
+  const fed = optimisticFeed(st, "fish");
+  assert.equal(fed.ok, true);
+  assert.equal(fed.pet.inventory.fish, 0, "背包优先");
+  assert.equal(fed.pet.coins, 30, "吃背包不扣金币");
+  assert.ok(fed.pet.hunger > 50 && fed.anim === "feed-fish");
+  const played = optimisticPlay(st, "pat");
+  assert.equal(played.ok, true);
+  assert.ok(played.pet.mood > 50 && played.anim === "play-pat");
+  const poor = stateFromStore(seedStore({ coins: 3, hunger: 50 }), true);
+  const refused = optimisticFeed(poor, "noodle");
+  assert.equal(refused.ok, false);
+  assert.equal(refused.pet.coins, 3, "金币不足预测不扣费");
+  const angry = stateFromStore(seedStore({ angry: 1 }), true);
+  angry.pet.angry = true;
+  assert.equal(optimisticPlay(angry, "pat").ok, false, "生气拒绝陪玩");
+  const pet = readFileSync(new URL("../app/components/Pet.tsx", import.meta.url), "utf8");
+  assert.match(pet, /onMutate: \(food\) => optimistic/);
+  assert.match(pet, /rollback\(ctx\)/, "失败回滚快照");
+  assert.match(pet, /overscroll-contain/, "聊天滚动不链到主页面");
+  assert.match(pet, /data-chat-scroll/);
+  assert.match(pet, /touch-pan-y/);
+});
+
+await test("本地问答能读学习日志：出生与笔记查询", async () => {
+  const logs = [
+    { id: 1, date: "2026-12-25", title: "小企鹅的诞生", body: "12.25日20：00出生啦！！！", tags: "", checkText: "" },
+    { id: 2, date: "2026-12-28", title: "Python 函数", body: "空白重写了任务管理器", tags: "Python", checkText: "" },
+  ];
+  const pet = { coins: 22, hunger: 80, mood: 90, energy: 90, level: 2, angry: false, inventoryText: "背包空空" };
+  const birth = localReply("你什么时候出生的？", pet, [], logs);
+  assert.match(birth, /小企鹅的诞生/);
+  assert.match(birth, /20：00/);
+  const recent = localReply("最近学了什么？看看学习日志", pet, [], logs);
+  assert.match(recent, /Python 函数/);
+  const hit = localReply("笔记里 Python 函数记了什么", pet, [], logs);
+  assert.match(hit, /空白重写/);
+  assert.match(localReply("你什么时候出生的？", pet, [], []), /还没写进学习日志/);
 });
 
 console.log(`\n全部 ${passed} 项测试通过`);

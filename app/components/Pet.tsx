@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, PetApiClientError, type PlayKey, type State } from "./api";
+import { api, optimisticFeed, optimisticPlay, PetApiClientError, type PlayKey, type State } from "./api";
 
 const FIELDS: any = { renamePet: { name: {} }, chat: { text: {} } };
 import { FOODS_UI, PLAYS_UI } from "./content";
@@ -348,13 +348,13 @@ export function Pet({ state }: { state: State }) {
   };
 
   /* ---------- actions ---------- */
-  const handleResult = useCallback((r: { ok: boolean; message: string; say: string; leveled: boolean; pet: State["pet"]; effect?: string[]; anim?: string }, kind: string) => {
+  const handleResult = useCallback((r: { ok: boolean; message: string; say: string; leveled: boolean; pet: State["pet"]; effect?: string[]; anim?: string }, kind: string, alreadyAnimated = false) => {
     setNotice(r.message);
     if (r.say) say(r.say, kind === "checkin" ? 4600 : 3000);
-    triggerAnim(r.anim, r.effect);
+    if (!alreadyAnimated) triggerAnim(r.anim, r.effect);
     if (r.ok && kind === "checkin") { celebrate(true); addFloat("🪙", -30); }
-    if (r.ok && kind === "feed") { addFloat("♥", 0); window.setTimeout(hearts, 350); }
-    if (r.ok && kind === "play") hearts();
+    if (r.ok && kind === "feed" && !alreadyAnimated) { addFloat("♥", 0); window.setTimeout(hearts, 350); }
+    if (r.ok && kind === "play" && !alreadyAnimated) hearts();
     if (r.leveled) window.setTimeout(() => { say("升级啦！我变得更厉害了", 3400); hearts(); }, 900);
     // 直接把结果写进缓存，不再整份数据重拉，避免面板闪一下/卡顿
     queryClient.setQueryData<State>(["state"], (old) => old ? {
@@ -370,15 +370,48 @@ export function Pet({ state }: { state: State }) {
     onSuccess: (r) => handleResult(r, "checkin"),
     onError: mutationError("打卡失败了，网络好像不太好，再试一次。"),
   });
+  // 乐观更新：点击瞬间动画+数值先行（同一套核心规则预测），
+  // 服务端结果覆盖校准；服务端拒绝或网络失败回滚到点击前快照。
+  // pending 期间按钮禁用，连点不会重复扣费（服务端 CAS 再兜底）。
+  const optimistic = useCallback(async (
+    predict: (s: State) => { ok: boolean; message: string; say: string; leveled: boolean; pet: State["pet"]; effect?: string[]; anim?: string },
+    kind: "feed" | "play",
+  ) => {
+    await queryClient.cancelQueries({ queryKey: ["state"] });
+    const snapshot = queryClient.getQueryData<State>(["state"]);
+    if (snapshot) {
+      const r = predict(snapshot);
+      if (r.ok) {
+        queryClient.setQueryData<State>(["state"], { ...snapshot, pet: r.pet });
+        setNotice(r.message);
+        if (r.say) say(r.say, 3000);
+        triggerAnim(r.anim, r.effect);
+        if (kind === "feed") { addFloat("♥", 0); window.setTimeout(hearts, 350); }
+        else hearts();
+      }
+    }
+    return { snapshot };
+  }, [queryClient, say, triggerAnim, addFloat, hearts]);
+  const rollback = useCallback((ctx: { snapshot?: State } | undefined) => {
+    if (ctx?.snapshot) queryClient.setQueryData<State>(["state"], ctx.snapshot);
+  }, [queryClient]);
   const feedMut = useMutation({
     mutationFn: (food: "fish" | "noodle" | "icecream" | "milk") => api.feed({ food }),
-    onSuccess: (r) => handleResult(r, "feed"),
-    onError: mutationError("喂食失败了，再试一次。"),
+    onMutate: (food) => optimistic((s) => optimisticFeed(s, food), "feed"),
+    onSuccess: (r, _food, ctx) => {
+      if (!r.ok) rollback(ctx);
+      handleResult(r, "feed", true);
+    },
+    onError: (e, _food, ctx) => { rollback(ctx); mutationError("喂食失败了，再试一次。")(e); },
   });
   const playMut = useMutation({
     mutationFn: (kind: PlayKey) => api.play({ kind }),
-    onSuccess: (r) => handleResult(r, "play"),
-    onError: mutationError("陪玩失败了，再试一次。"),
+    onMutate: (kind) => optimistic((s) => optimisticPlay(s, kind), "play"),
+    onSuccess: (r, _kind, ctx) => {
+      if (!r.ok) rollback(ctx);
+      handleResult(r, "play", true);
+    },
+    onError: (e, _kind, ctx) => { rollback(ctx); mutationError("陪玩失败了，再试一次。")(e); },
   });
   const sleepMut = useMutation({
     mutationFn: (sleep: boolean) => api.sleepToggle({ sleep }),
@@ -559,7 +592,7 @@ export function Pet({ state }: { state: State }) {
       {/* pet panel */}
       {panelOpen && (
         <div
-          className="fixed inset-x-3 bottom-3 z-50 mx-auto flex max-h-[82dvh] w-auto max-w-[400px] flex-col overflow-hidden rounded-[26px] border-[1.5px] border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow)] sm:inset-x-auto sm:right-4 sm:bottom-4 sm:w-[400px]"
+          className={`fixed inset-x-3 bottom-3 z-50 mx-auto flex w-auto max-w-[400px] flex-col overflow-hidden overscroll-contain rounded-[26px] border-[1.5px] border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow)] sm:inset-x-auto sm:right-4 sm:bottom-4 sm:w-[400px] ${tab === "chat" ? "h-[82dvh] sm:h-[640px] sm:max-h-[82dvh]" : "max-h-[82dvh]"}`}
           role="dialog" aria-label="小企鹅宠物面板"
         >
           <div className="flex items-center gap-3 border-b border-[var(--border)] bg-[var(--surface2)] px-4 py-3">
@@ -600,12 +633,12 @@ export function Pet({ state }: { state: State }) {
             </button>
             <button type="button" role="tab" aria-selected={tab === "chat"} onClick={() => setTab("chat")}
               className={`flex-1 rounded-full py-2 font-extrabold ${tab === "chat" ? "bg-[var(--red)] text-white" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>
-              AI 助手聊天
+              Pengu 聊天
             </button>
           </div>
 
           {tab === "pet" ? (
-            <div className="overflow-y-auto px-4 pb-4 pt-3">
+            <div className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-4 pb-4 pt-3 [-webkit-overflow-scrolling:touch]">
               <PenguinClock />
               {pet.angry && (
                 <div className="mb-3 rounded-2xl bg-[var(--red-soft)] px-3 py-2.5 text-sm font-bold leading-relaxed">
@@ -869,14 +902,15 @@ function ChatPane({ state, say, onDirective, onCelebrate, onAnim }: {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col px-4 pb-4 pt-3">
-      <div ref={scrollRef} className="min-h-[240px] flex-1 space-y-2.5 overflow-y-auto pr-1">
+      <div ref={scrollRef} data-chat-scroll
+        className="min-h-0 flex-1 touch-pan-y space-y-2.5 overflow-y-auto overscroll-contain pr-1 [-webkit-overflow-scrolling:touch]">
         {messages.length === 0 && !pending && (
           <div className="flex items-start gap-2">
             <img src={penguinSmall.src} alt="" className="h-8 w-8 shrink-0 object-contain" />
             <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-tl-sm bg-[var(--surface2)] px-3 py-2 text-sm leading-relaxed">
               {state.isOwner
-                ? `你好呀 zoyare，我是${state.pet.name}，你的 AI 小助手。\n我能告诉你今天学什么、提醒你学习、陪你专注计时，也能陪聊、讲笑话、解答学习问题。试试下面的快捷问题，或者直接打字问我。`
-                : `你好呀，我是${state.pet.name}，zoyare 的小企鹅。\n访客模式下我只能陪你本地问答、看我散步；主人解锁后才能 AI 聊天、打卡和喂食哦。`}
+                ? `你好呀 zoyare，我是 Pengu，你的知识库小助手 🐧\n你写进学习日志的东西都喂给我了，随时问我学了什么、某篇笔记记了什么，我会注明来自哪天哪篇。也能告诉你今天学什么、陪你专注、打卡喂食。`
+                : `你好呀，我是 Pengu，zoyare 的知识库小助手 🐧\n访客模式下我只能陪你本地问答、看我散步；主人解锁后才能 AI 聊天、打卡和喂食哦。`}
             </div>
           </div>
         )}
@@ -908,7 +942,7 @@ function ChatPane({ state, say, onDirective, onCelebrate, onAnim }: {
           </div>
         )}
         {typing && (
-          <div className="chat-msg-in flex items-start gap-2" aria-label="小企鹅正在思考">
+          <div className="chat-msg-in flex items-start gap-2" aria-label="Pengu 正在思考">
             <img src={penguinSmall.src} alt="" className="chat-thinking-img h-8 w-8 shrink-0 object-contain" />
             <div className="rounded-2xl rounded-tl-sm bg-[var(--surface2)] px-3 py-2.5 text-sm font-bold text-[var(--dim)]">
               {slow ? "网络有点慢，我还在想…" : "让我想想…"}
@@ -930,11 +964,11 @@ function ChatPane({ state, say, onDirective, onCelebrate, onAnim }: {
         onSubmit={(e) => { e.preventDefault(); send(input); }}
       >
         <input
-          aria-label="给小企鹅发消息"
+          aria-label="给 Pengu 发消息"
           value={input}
           {...FIELDS.chat.text}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="问问小企鹅…"
+          placeholder="问问 Pengu…"
           className="min-w-0 flex-1 rounded-full border-[1.5px] border-[var(--border)] bg-[var(--surface2)] px-4 py-2.5 outline-none focus:border-[var(--red)]"
         />
         <button type="submit" disabled={typing || !input.trim()}

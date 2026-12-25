@@ -41,6 +41,7 @@ let conflictOnce = false;
 let supabaseDown = false;
 let snapshotDown = false;
 let deepseekCalls = 0;
+let lastDeepseekBody = "";
 let writeCalls = 0;
 let lastSupabaseHeaders = {};
 
@@ -53,6 +54,7 @@ globalThis.fetch = async (url, init = {}) => {
   const method = init.method ?? "GET";
   if (u.hostname === "api.deepseek.com") {
     deepseekCalls++;
+    lastDeepseekBody = String(init.body ?? "");
     return json({ choices: [{ message: { content: "嘎嘎，我在陪你学习。" } }] });
   }
   assert.equal(u.hostname, "example.supabase.co");
@@ -530,6 +532,22 @@ await test("隐私回归：访客最终状态仍无聊天、日志可见", async
   assert.ok(Array.isArray(data.state.logs));
   const owner = await (await stateRoute.GET(req("/api/pet/state", { headers: { cookie: ownerCookie } }))).json();
   assert.ok(owner.state.chat.some((m) => m.text === "回档测试"), "主人仍能看到聊天记录");
+});
+
+await test("AI 聊天注入最新学习日志：能答出生与学习内容", async () => {
+  row.state.logs = [
+    { id: 1, date: "2026-12-25", title: "小企鹅的诞生", body: "12.25日20：00出生啦！！！", tags: "", checkText: "" },
+    { id: 2, date: "2026-12-28", title: "Python 函数", body: "空白重写了任务管理器", tags: "Python", checkText: "" },
+  ];
+  const res = await actionRoute.POST(req("/api/pet/action", {
+    method: "POST", headers: { cookie: ownerCookie },
+    body: { action: "chatCommand", args: { text: "你什么时候出生的？我最近学了什么？" } },
+  }));
+  assert.equal(res.status, 200);
+  assert.match(lastDeepseekBody, /小企鹅的诞生/, "系统提示应含日志标题");
+  assert.match(lastDeepseekBody, /20：00出生/, "系统提示应含日志正文");
+  assert.match(lastDeepseekBody, /Python 函数/);
+  assert.match(lastDeepseekBody, /空白重写/);
 });
 
 console.log(`\n全部 ${passed} 项测试通过`);

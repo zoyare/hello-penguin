@@ -2,11 +2,11 @@
 // 读状态公开；写操作需主人 Cookie（PIN 解锁后 90 天记住设备）。
 // 浏览器不再直写 Supabase，也拿不到任何服务端密钥。
 import {
-  FOODS, PLAYS, classifyChat, localReply,
+  FOODS, PLAYS, classifyChat, localReply, optimisticFeed, optimisticPlay,
   type ActionResult, type ChatRow, type FoodKey, type PlayKey, type State,
 } from "../lib/pet-core";
 
-export { FOODS, PLAYS };
+export { FOODS, PLAYS, optimisticFeed, optimisticPlay };
 export type { ActionResult, ChatRow, FoodKey, PlayKey, State };
 export type { PetView } from "../lib/pet-core";
 
@@ -97,7 +97,7 @@ export const api = {
         ? `${localReply(text, {
             coins: pet.coins, hunger: pet.hunger, mood: pet.mood, energy: pet.energy,
             level: pet.level, angry: pet.angry, inventoryText: inventoryTextFromState(lastState),
-          }, lastState.checkins)}\n（访客模式是本地问答；主人解锁后可以 AI 聊天和执行打卡喂食）`
+          }, lastState.checkins, lastState.logs)}\n（访客模式是本地问答；主人解锁后可以 AI 聊天和执行打卡喂食）`
         : "这是 zoyare 的小企鹅，访客只能看它散步。主人点面板里的小锁解锁后，才能打卡、喂食和陪玩哦。";
       const now = Date.now();
       return {

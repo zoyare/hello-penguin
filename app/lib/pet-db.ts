@@ -157,14 +157,15 @@ async function transact<T>(mutator: (store: Store) => TxOutcome<T>): Promise<T> 
     const outcome = mutator(store);
     const nowIso = new Date().toISOString();
     let res: Response;
+    // 只回传 id/updated_at 判断 CAS 是否命中，不回整份 Store，减少往返体积。
     if (!row) {
-      res = await rest("pet_state", key, {
+      res = await rest("pet_state?select=id,updated_at", key, {
         method: "POST",
         headers: { Prefer: "return=representation" },
         body: JSON.stringify({ id: "zoyare", state: store, updated_at: nowIso }),
       });
     } else if (row.updated_at) {
-      const q = `pet_state?id=eq.zoyare&updated_at=eq.${encodeURIComponent(row.updated_at)}`;
+      const q = `pet_state?id=eq.zoyare&updated_at=eq.${encodeURIComponent(row.updated_at)}&select=id,updated_at`;
       res = await rest(q, key, {
         method: "PATCH",
         headers: { Prefer: "return=representation" },
@@ -172,7 +173,7 @@ async function transact<T>(mutator: (store: Store) => TxOutcome<T>): Promise<T> 
       });
     } else {
       // 旧行没有 updated_at 时无法 CAS；写入后后续行都会带时间戳。
-      res = await rest("pet_state?id=eq.zoyare", key, {
+      res = await rest("pet_state?id=eq.zoyare&select=id,updated_at", key, {
         method: "PATCH",
         headers: { Prefer: "return=representation" },
         body: JSON.stringify({ state: store, updated_at: nowIso }),

@@ -361,12 +361,71 @@ export function applySleepToggle(s: Store, sleep: boolean): ActionResult {
 }
 
 
+/* ---------- 乐观更新预测（前端点击瞬间反馈，服务端结果为准） ----------
+ * 用当前 PetView 重建近似 Store 后跑同一套 applyFeed/applyPlay，
+ * 保证动画/数值/拒绝原因与服务端一致；失败时前端回滚到快照。 */
+function storeFromView(state: State): Store {
+  const p = state.pet;
+  return {
+    pet: {
+      name: p.name, hunger: p.hunger, mood: p.mood, energy: p.energy,
+      level: p.level, exp: p.exp, sleeping: p.sleeping ? 1 : 0, coins: p.coins,
+      invFish: p.inventory.fish, invNoodle: p.inventory.noodle,
+      invIcecream: p.inventory.icecream, invMilk: p.inventory.milk,
+      reminder: p.reminder, lastRemindDate: "", economySince: p.today,
+      angry: p.angry ? 1 : 0, angryDays: p.angryDays, angryPenaltyDate: "",
+      missedDates: "[]", lastTs: Date.now(),
+    },
+    checkins: [...state.checkins], logs: state.logs, chat: state.chat,
+    nextLogId: 1, nextChatId: 1,
+  };
+}
+export function optimisticFeed(state: State, key: FoodKey): ActionResult {
+  return applyFeed(storeFromView(state), key);
+}
+export function optimisticPlay(state: State, kind: PlayKey): ActionResult {
+  // 生气状态无法从 PetView 精确重建（漏打卡历史不在视图里），直接按服务端文案拒绝。
+  if (state.pet.angry) {
+    return {
+      ok: false,
+      message: "哼，我还在生气，不想玩。完成今天的学习任务打卡，领到金币和食物，我就消气陪你玩。",
+      say: "哼，生气中不想玩。先完成今天任务打卡哄我",
+      pet: state.pet, leveled: false,
+    };
+  }
+  return applyPlay(storeFromView(state), kind);
+}
+
 /* ---------- local chat fallback (commands execute for real) ---------- */
 export interface LocalReplyPet {
   coins: number; hunger: number; mood: number; energy: number; level: number; angry: boolean;
   inventoryText: string;
 }
-export function localReply(t: string, pet: LocalReplyPet, dates: string[]): string {
+export function localReply(t: string, pet: LocalReplyPet, dates: string[], logs: LogRow[] = []): string {
+  const sortedLogs = [...logs].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  // 出生/生日：从学习日志里找诞生记录（如《小企鹅的诞生》2026-12-25 20:00）。
+  if (/出生|生日|诞生|什么时候来到|哪天来到/.test(t)) {
+    const birth = sortedLogs.find((l) => /诞生|出生/.test(`${l.title}${l.body}`));
+    if (birth) {
+      return `我记得很清楚哦 🐧 学习日志《${birth.title}》里写着：${birth.body}（${birth.date}）。那天我来到 zoyare 身边，开始陪你学习啦。`;
+    }
+    return "我的出生记录还没写进学习日志呢。把《小企鹅的诞生》补进日志，我就能准确告诉你啦。";
+  }
+  // 学习日志/笔记查询：列最近记录，或按标题/正文关键词找。
+  if (/日志|笔记|学习内容|学了什么|学了啥|记录了什么|最近学/.test(t)) {
+    if (!sortedLogs.length) return "学习日志还是空的呢。学完写一篇日志，我就能随时帮你回忆学了什么。";
+    const keyword = t.replace(/日志|笔记|学习内容|学了什么|学了啥|记录了什么|最近学|什么|哪些|一下|看看|查查|的|了|吗|？|\?/g, "").trim();
+    const hit = keyword.length >= 2
+      ? sortedLogs.find((l) => `${l.title}${l.body}${l.tags}`.includes(keyword))
+      : undefined;
+    if (hit) {
+      return `找到了 🐧 ${hit.date}《${hit.title}》：${hit.body.slice(0, 300)}${hit.tags ? `（标签：${hit.tags}）` : ""}`;
+    }
+    const recent = sortedLogs.slice(0, 5)
+      .map((l) => `${l.date}《${l.title}》${l.body ? `：${l.body.slice(0, 80)}` : ""}`)
+      .join("\n");
+    return `这是最近的学习日志，我都记得哦 🐧\n${recent}\n想问哪一篇，告诉我标题或关键词就行。`;
+  }
   const now = shanghaiNow();
   const today = now.date;
   const dayIndex = dayDiff(today, PLAN_START);
@@ -393,7 +452,7 @@ export function localReply(t: string, pet: LocalReplyPet, dates: string[]): stri
     return pet.hunger < 40 ? `有点饿啦，饱腹只有 ${Math.round(pet.hunger)}。完成今天任务打卡领食物喂我吧。` : `还不饿，饱腹 ${Math.round(pet.hunger)}，肚子圆滚滚的。`;
   if (/状态|怎么样/.test(t))
     return `饱腹 ${Math.round(pet.hunger)}、心情 ${Math.round(pet.mood)}、精力 ${Math.round(pet.energy)}，Lv.${pet.level}，${pet.coins} 金币，累计打卡 ${dates.length} 天${pet.angry ? "。而且我在生气，快打卡哄我！" : "。"}`;
-  if (/你好|hi|hello/i.test(t)) return "你好呀 zoyare 🐧 问我「今天学什么」，或者说「打卡」「喂我吃面」，我都能真的执行哦。";
+  if (/你好|hi|hello/i.test(t)) return "你好呀 zoyare，我是 Pengu，你的知识库小助手 🐧 问我「最近学了什么」「今天学什么」，或者说「打卡」「喂我吃面」，我都能真的执行哦。";
   const math = t.match(/(\d+(?:\.\d+)?)\s*([+\-*/x×])\s*(\d+(?:\.\d+)?)/);
   if (math) {
     const a = Number(math[1]); const b = Number(math[3]); const op = math[2];
