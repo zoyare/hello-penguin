@@ -34,6 +34,32 @@ export const PLAYS = {
     lines: ["转圈圈！晕乎乎也开心", "一圈两圈，心情转好啦", "看我转得稳不稳", "转完这一圈，继续陪你学习"] },
 } as const;
 export type PlayKey = keyof typeof PLAYS;
+
+/* ---------- Pengu 换装：金币购买、主人装备，访客只看 ---------- */
+export type OutfitSlot = "head" | "face" | "neck" | "body";
+export interface OutfitItem { id: string; name: string; emoji: string; slot: OutfitSlot; price: number; desc: string }
+export const OUTFITS: OutfitItem[] = [
+  { id: "ice-hat", name: "冰蓝毛线帽", emoji: "🧢", slot: "head", price: 30, desc: "暖呼呼，学习不冻脑袋" },
+  { id: "bow", name: "粉色蝴蝶结", emoji: "🎀", slot: "head", price: 25, desc: "可爱加倍" },
+  { id: "crown", name: "企鹅小皇冠", emoji: "👑", slot: "head", price: 120, desc: "坚持打卡的王冠" },
+  { id: "glasses", name: "学霸眼镜", emoji: "👓", slot: "face", price: 40, desc: "看代码更清楚" },
+  { id: "star-glasses", name: "星星墨镜", emoji: "🕶️", slot: "face", price: 55, desc: "比赛日耍帅" },
+  { id: "red-scarf", name: "河南红围巾", emoji: "🧣", slot: "neck", price: 35, desc: "看台上的红色" },
+  { id: "henan-jersey", name: "河南队球衣", emoji: "👕", slot: "body", price: 80, desc: "比赛日穿它加油" },
+  { id: "study-backpack", name: "学习小书包", emoji: "🎒", slot: "body", price: 60, desc: "装满笔记和勇气" },
+];
+export interface OutfitState { owned: string[]; equipped: Partial<Record<OutfitSlot, string>> }
+export function normalizeOutfit(raw: unknown): OutfitState {
+  const r = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+  const ids = new Set(OUTFITS.map((x) => x.id));
+  const owned = Array.isArray(r.owned) ? [...new Set(r.owned.filter((x): x is string => typeof x === "string" && ids.has(x)))] : [];
+  const eqRaw = r.equipped && typeof r.equipped === "object" ? r.equipped as Record<string, unknown> : {};
+  const equipped: OutfitState["equipped"] = {};
+  for (const item of OUTFITS) {
+    if (eqRaw[item.slot] === item.id && owned.includes(item.id)) equipped[item.slot] = item.id;
+  }
+  return { owned, equipped };
+}
 export type FoodKey = keyof typeof FOODS;
 const FOOD_KEYS = Object.keys(FOODS) as FoodKey[];
 
@@ -89,6 +115,7 @@ export interface Store {
   badges?: Record<string, string>;
   mistakes?: MistakeRow[]; nextMistakeId?: number;
   messages?: MessageRow[]; nextMessageId?: number;
+  outfit?: OutfitState;
 }
 
 export interface PetView {
@@ -100,6 +127,7 @@ export interface PetView {
   checkedToday: boolean; streak: number; totalCheckins: number;
   today: string; planDayIndex: number;
   quizRewardedToday: number; quizRewardCap: number;
+  outfit: OutfitState;
 }
 export interface PetConfigStatus {
   writeConfigured: boolean;
@@ -128,7 +156,7 @@ export function defaultPet(): PetRow {
   };
 }
 export function defaultStore(): Store {
-  return { pet: defaultPet(), checkins: [], logs: [], chat: [], nextLogId: 1, nextChatId: 1, mistakes: [], nextMistakeId: 1, messages: [], nextMessageId: 1 };
+  return { pet: defaultPet(), checkins: [], logs: [], chat: [], nextLogId: 1, nextChatId: 1, mistakes: [], nextMistakeId: 1, messages: [], nextMessageId: 1, outfit: { owned: [], equipped: {} } };
 }
 
 /** 旧版简化站状态迁移：checkins 对象、bag 背包、coins/exp 一并保留，
@@ -227,7 +255,7 @@ export function inventoryText(pet: PetRow): string {
   const parts = FOOD_KEYS.filter((k) => inv[k] > 0).map((k) => `${FOODS[k].name} ×${inv[k]}`);
   return parts.length ? parts.join(" · ") : "背包空空，完成今天任务打卡领食物";
 }
-export function toView(pet: PetRow, dates: string[]): PetView {
+export function toView(pet: PetRow, dates: string[], outfit?: OutfitState): PetView {
   const today = shanghaiNow().date;
   return {
     name: pet.name,
@@ -242,13 +270,14 @@ export function toView(pet: PetRow, dates: string[]): PetView {
     today,
     planDayIndex: dayDiff(today, PLAN_START),
     quizRewardedToday: 0, quizRewardCap: QUIZ_DAILY_CAP,
+    outfit: normalizeOutfit(outfit),
   };
 }
 export function refreshStore(s: Store): { s: Store; pet: PetRow; dates: string[]; view: PetView } {
   applyDecay(s.pet);
   evaluateAnger(s.pet, s.checkins);
   s.pet.lastTs = Date.now();
-  return { s, pet: s.pet, dates: s.checkins, view: toView(s.pet, s.checkins) };
+  return { s, pet: s.pet, dates: s.checkins, view: toView(s.pet, s.checkins, s.outfit) };
 }
 export function normalizeStore(raw: unknown): Store {
   if (raw && typeof raw === "object" && (raw as Store).pet) {
@@ -299,6 +328,7 @@ export function normalizeStore(raw: unknown): Store {
     }
     s.messages = messages;
     s.nextMessageId = Math.max(messages.reduce((n, m) => Math.max(n, m.id), 0) + 1, Math.floor(Number(s.nextMessageId) || 1));
+    s.outfit = normalizeOutfit(s.outfit);
     return s;
   }
   if (raw && typeof raw === "object") return migrateOldStore(raw as Record<string, unknown>);
@@ -351,11 +381,11 @@ export function applyCheckin(s: Store, checkinTableHasToday = false): CheckinOut
   if (!dates.includes(today) && checkinTableHasToday) {
     s.checkins = [...dates, today].sort();
     const msg = `今天已经打卡过啦，奖励也领过啦，累计 ${s.checkins.length} 天。现在有 ${pet.coins} 金币，背包：${inventoryText(pet)}。明天完成任务再领，我盯着你哦。`;
-    return { ok: false, message: msg, say: "今天已经打卡过啦，奖励也领过啦", pet: toView(pet, s.checkins), leveled: false };
+    return { ok: false, message: msg, say: "今天已经打卡过啦，奖励也领过啦", pet: toView(pet, s.checkins, s.outfit), leveled: false };
   }
   if (dates.includes(today)) {
     const msg = `今天已经打卡过啦，奖励也领过啦，累计 ${dates.length} 天。现在有 ${pet.coins} 金币，背包：${inventoryText(pet)}。明天完成任务再领，我盯着你哦。`;
-    return { ok: false, message: msg, say: "今天已经打卡过啦，奖励也领过啦", pet: toView(pet, dates), leveled: false };
+    return { ok: false, message: msg, say: "今天已经打卡过啦，奖励也领过啦", pet: toView(pet, dates, s.outfit), leveled: false };
   }
   const wasAngry = !!pet.angry;
   const angryDays = pet.angryDays;
@@ -388,13 +418,13 @@ export function applyCheckin(s: Store, checkinTableHasToday = false): CheckinOut
   const message = `${head}累计 ${newDates.length} 天${streak > 1 ? `，连续 ${streak} 天` : ""}。${rewardText}，背包：${inventoryText(pet)}。${tail}zoyare 太棒了，休息一下，陪我玩会儿？`;
   const say = wasAngry ? `哼…算你补上了，我消气啦！${rewardText}`
     : phase === "before" ? `热身打卡成功！${rewardText}` : `打卡成功！${rewardText}`;
-  return withBadges(s, { ok: true, message, say, pet: toView(pet, newDates), leveled, checkinInsert: { checkin_date: today, reward_coins: coinReward, food: giftKey } });
+  return withBadges(s, { ok: true, message, say, pet: toView(pet, newDates, s.outfit), leveled, checkinInsert: { checkin_date: today, reward_coins: coinReward, food: giftKey } });
 }
 
 export function applyFeed(s: Store, key: FoodKey): ActionResult {
   const { pet, dates } = refreshStore(s);
   const food = FOODS[key];
-  const view = () => toView(pet, dates);
+  const view = () => toView(pet, dates, s.outfit);
   if (pet.sleeping) return { ok: false, message: "我睡着啦，先叫醒我再喂食吧。", say: "Zzz…睡着了吃不了，先叫醒我", pet: view(), leveled: false };
   if (pet.hunger >= 96) return { ok: false, message: "肚子已经圆滚滚啦，晚点再喂我吧。", say: "吃不下了，肚子圆滚滚的", pet: view(), leveled: false };
   let payText: string;
@@ -436,7 +466,7 @@ export function applyFeed(s: Store, key: FoodKey): ActionResult {
 
 export function applyPlay(s: Store, kind: PlayKey = "pat"): ActionResult {
   const { pet, dates } = refreshStore(s);
-  const view = () => toView(pet, dates);
+  const view = () => toView(pet, dates, s.outfit);
   const play = PLAYS[kind] ?? PLAYS.pat;
   if (pet.sleeping) return { ok: false, message: "我睡着啦，梦里正在玩雪。叫醒我再陪玩吧。", say: "Zzz…梦里在玩雪", pet: view(), leveled: false };
   if (pet.angry) return { ok: false, message: "哼，我还在生气，不想玩。完成今天的学习任务打卡，领到金币和食物，我就消气陪你玩。", say: "哼，生气中不想玩。先完成今天任务打卡哄我", pet: view(), leveled: false };
@@ -457,7 +487,7 @@ export function applyPlay(s: Store, kind: PlayKey = "pat"): ActionResult {
 
 export function applySleepToggle(s: Store, sleep: boolean): ActionResult {
   const { pet, dates } = refreshStore(s);
-  const view = () => toView(pet, dates);
+  const view = () => toView(pet, dates, s.outfit);
   if (sleep && pet.sleeping) return { ok: false, message: "我已经睡着啦，Zzz…", say: "Zzz…", pet: view(), leveled: false };
   if (!sleep && !pet.sleeping) return { ok: false, message: "我醒着呢，精神得很！", say: "我醒着呢！", pet: view(), leveled: false };
   pet.sleeping = sleep ? 1 : 0;
@@ -467,6 +497,45 @@ export function applySleepToggle(s: Store, sleep: boolean): ActionResult {
     : { ok: true, message: "睡饱啦，精力满满！开始学习吧。", say: "睡饱啦，精力满满！", pet: view(), leveled: false };
 }
 
+
+export function applyBuyOutfit(s: Store, id: string): ActionResult {
+  const { pet, dates } = refreshStore(s);
+  const item = OUTFITS.find((x) => x.id === id);
+  const view = () => toView(pet, dates, s.outfit);
+  if (!item) return { ok: false, message: "这件装扮不存在哦。", say: "这件装扮不存在", pet: view(), leveled: false };
+  s.outfit = normalizeOutfit(s.outfit);
+  if (s.outfit.owned.includes(id)) {
+    s.outfit.equipped[item.slot] = id;
+    return { ok: true, message: `已经有「${item.name}」啦，给你穿上 ${item.emoji}`, say: `穿上${item.name}啦`, pet: view(), leveled: false, effect: [item.emoji] };
+  }
+  if (pet.coins < item.price) {
+    return { ok: false, message: `金币不够买「${item.name}」：要 ${item.price} 金币，你只有 ${pet.coins}。完成学习任务打卡攒金币吧。`, say: "金币不够，先打卡攒金币", pet: view(), leveled: false };
+  }
+  pet.coins -= item.price;
+  pet.mood = clamp100(pet.mood + 6);
+  s.outfit.owned.push(id);
+  s.outfit.equipped[item.slot] = id;
+  pet.lastTs = Date.now();
+  return { ok: true, message: `买下「${item.name}」${item.emoji} 花了 ${item.price} 金币，还剩 ${pet.coins}，已经穿上啦！`, say: `新装扮「${item.name}」，好看吗？`, pet: view(), leveled: false, effect: [item.emoji, "心情 +6"] };
+}
+export function applyEquipOutfit(s: Store, id: string): ActionResult {
+  const { pet, dates } = refreshStore(s);
+  s.outfit = normalizeOutfit(s.outfit);
+  const view = () => toView(pet, dates, s.outfit);
+  if (!id) {
+    s.outfit.equipped = {};
+    return { ok: true, message: "装扮都脱下啦，恢复清清爽爽的 Pengu。", say: "清清爽爽啦", pet: view(), leveled: false };
+  }
+  const item = OUTFITS.find((x) => x.id === id);
+  if (!item || !s.outfit.owned.includes(id)) {
+    return { ok: false, message: "这件装扮还没买哦，先用金币买下再穿。", say: "还没买这件装扮", pet: view(), leveled: false };
+  }
+  if (s.outfit.equipped[item.slot] === id) delete s.outfit.equipped[item.slot];
+  else s.outfit.equipped[item.slot] = id;
+  pet.lastTs = Date.now();
+  const wearing = s.outfit.equipped[item.slot] === id;
+  return { ok: true, message: wearing ? `穿上「${item.name}」${item.emoji}` : `脱下「${item.name}」啦`, say: wearing ? `穿上${item.name}啦` : `脱下${item.name}啦`, pet: view(), leveled: false, effect: [item.emoji] };
+}
 
 /* ---------- 乐观更新预测（前端点击瞬间反馈，服务端结果为准） ----------
  * 用当前 PetView 重建近似 Store 后跑同一套 applyFeed/applyPlay，
@@ -487,6 +556,7 @@ function storeFromView(state: State): Store {
     nextLogId: 1, nextChatId: 1,
     stats: state.stats ? { ...state.stats } : { focusCount: 0, quizCorrect: 0 },
     badges: Object.fromEntries((state.badges ?? []).filter((b) => b.unlocked).map((b) => [b.id, b.unlockedAt ?? p.today])),
+    outfit: normalizeOutfit(p.outfit),
   };
 }
 export function optimisticFeed(state: State, key: FoodKey): ActionResult {
@@ -506,6 +576,12 @@ export function optimisticRenamePet(state: State, name: string): ActionResult {
 }
 export function optimisticSetReminder(state: State, time: string): ActionResult {
   return applySetReminder(storeFromView(state), time);
+}
+export function optimisticBuyOutfit(state: State, id: string): ActionResult {
+  return applyBuyOutfit(storeFromView(state), id);
+}
+export function optimisticEquipOutfit(state: State, id: string): ActionResult {
+  return applyEquipOutfit(storeFromView(state), id);
 }
 export function optimisticPlay(state: State, kind: PlayKey): ActionResult {
   // 生气状态无法从 PetView 精确重建（漏打卡历史不在视图里），直接按服务端文案拒绝。
@@ -606,14 +682,14 @@ export function applyRenamePet(s: Store, name: string): ActionResult {
   const { pet, dates } = refreshStore(s);
   pet.name = name.trim().slice(0, 12) || pet.name;
   pet.lastTs = Date.now();
-  return { ok: true, message: `好呀，以后就叫我${pet.name}`, say: `好呀，以后就叫我${pet.name}`, pet: toView(pet, dates), leveled: false };
+  return { ok: true, message: `好呀，以后就叫我${pet.name}`, say: `好呀，以后就叫我${pet.name}`, pet: toView(pet, dates, s.outfit), leveled: false };
 }
 export function applySetReminder(s: Store, time: string): ActionResult {
   const { pet, dates } = refreshStore(s);
   pet.reminder = time;
   pet.lastRemindDate = "";
   pet.lastTs = Date.now();
-  return { ok: true, message: `好，每天 ${time} 还没打卡的话，我就冒出来喊你开始学习。`, say: `好，每天 ${time} 我喊你开始学习`, pet: toView(pet, dates), leveled: false };
+  return { ok: true, message: `好，每天 ${time} 还没打卡的话，我就冒出来喊你开始学习。`, say: `好，每天 ${time} 我喊你开始学习`, pet: toView(pet, dates, s.outfit), leveled: false };
 }
 export function applyMarkReminded(s: Store): { ok: boolean } {
   refreshStore(s);
@@ -634,7 +710,7 @@ export function applyFocusComplete(s: Store, minutes: number): ActionResult {
     ok: true,
     message: rest ? "休息结束啦，继续加油！" : "专注完成！这一段学得很扎实。起来活动一下，喝口水；今天任务全部学完后打卡，就能领 30 金币 + 1 份随机食物喂我。",
     say: rest ? "休息结束，继续加油" : "专注完成！学完记得打卡领金币和食物",
-    pet: toView(pet, dates), leveled,
+    pet: toView(pet, dates, s.outfit), leveled,
   });
 }
 /* ---------- 复习自测：基于学习日志出题、判题、奖励防刷 ---------- */
@@ -681,7 +757,7 @@ export function applyQuizReward(s: Store, attemptId: string, correct: boolean): 
   const today = shanghaiNow().date;
   if (!s.quiz || s.quiz.date !== today) s.quiz = { date: today, rewarded: 0, attemptIds: [] };
   const view = () => {
-    const v = toView(pet, dates);
+    const v = toView(pet, dates, s.outfit);
     v.quizRewardedToday = s.quiz!.rewarded;
     return v;
   };

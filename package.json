@@ -14,7 +14,7 @@
     "build": "next build",
     "dev": "next dev",
     "start": "next start",
-    "test": "node tests/pet-logic.test.mjs && node tests/pet-api.test.mjs && node tests/github.test.mjs && node tests/mistakes.test.mjs && node tests/henan.test.mjs && node tests/messages.test.mjs && node tests/optimizations.test.mjs && node tests/nav.test.mjs && node tests/features2.test.mjs && node tests/features3.test.mjs",
+    "test": "node tests/pet-logic.test.mjs && node tests/pet-api.test.mjs && node tests/github.test.mjs && node tests/mistakes.test.mjs && node tests/henan.test.mjs && node tests/messages.test.mjs && node tests/optimizations.test.mjs && node tests/nav.test.mjs && node tests/features2.test.mjs && node tests/features3.test.mjs && node tests/features4.test.mjs",
     "prebuild": "node scripts/decode-assets.mjs"
   },
   "version": "1.0.0",

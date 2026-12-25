@@ -4,19 +4,20 @@
 import { currentLang } from "./i18n";
 import {
   FOODS, PLAYS, classifyChat, isInScopeQuestion, judgeQuiz, localReply, makeQuiz, optimisticCheckin, optimisticFeed, refusalReply, thinkingText,
-  optimisticFocusComplete, optimisticPlay, optimisticRenamePet,
+  optimisticBuyOutfit, optimisticEquipOutfit, optimisticFocusComplete, optimisticPlay, optimisticRenamePet,
   optimisticSetReminder, optimisticSleepToggle,
   type ActionResult, type ChatRow, type FoodKey, type PlayKey, type State,
 } from "../lib/pet-core";
 
 export {
   FOODS, PLAYS, optimisticCheckin, optimisticFeed, optimisticFocusComplete,
-  optimisticPlay, optimisticRenamePet, optimisticSetReminder, optimisticSleepToggle,
+  optimisticBuyOutfit, optimisticEquipOutfit, optimisticPlay, optimisticRenamePet, optimisticSetReminder, optimisticSleepToggle,
   thinkingText, judgeQuiz, makeQuiz,
 };
 export type { QuizQuestion, QuizRewardResult } from "../lib/pet-core";
 export type { ActionResult, ChatRow, FoodKey, PlayKey, State };
-export type { PetView, BadgeView, MistakeRow, MessageRow } from "../lib/pet-core";
+export type { PetView, BadgeView, MistakeRow, MessageRow, OutfitItem, OutfitState } from "../lib/pet-core";
+export { OUTFITS } from "../lib/pet-core";
 
 export class PetApiClientError extends Error {
   status: number;
@@ -83,6 +84,8 @@ export const api = {
   play: (args: { kind?: PlayKey }) => action<ActionResult>("play", { kind: args?.kind ?? "pat" }),
   sleepToggle: (args: { sleep: boolean }) => action<ActionResult>("sleepToggle", args),
   renamePet: (args: { name: string }) => action<ActionResult>("renamePet", args),
+  buyOutfit: (args: { id: string }) => action<ActionResult>("buyOutfit", args),
+  equipOutfit: (args: { id: string }) => action<ActionResult>("equipOutfit", args),
   setReminder: (args: { time: string }) => action<ActionResult>("setReminder", args),
   markReminded: (_args: Record<string, never>) => action<{ ok: boolean }>("markReminded"),
   focusComplete: (args: { minutes: number }) => action<ActionResult>("focusComplete", args),

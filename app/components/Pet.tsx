@@ -2,8 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  api, judgeQuiz, makeQuiz, optimisticCheckin, optimisticFeed, optimisticFocusComplete, optimisticPlay,
-  optimisticSetReminder, optimisticSleepToggle, thinkingText,
+  api, judgeQuiz, makeQuiz, optimisticBuyOutfit, optimisticCheckin, optimisticEquipOutfit, optimisticFeed, optimisticFocusComplete, optimisticPlay,
+  optimisticSetReminder, optimisticSleepToggle, thinkingText, OUTFITS,
   PetApiClientError, type PlayKey, type QuizQuestion, type State,
 } from "./api";
 
@@ -59,6 +59,23 @@ function PenguinClock() {
 interface FloatItem { id: number; text: string; dx: number }
 interface BurstItem { id: number; dx: number; dy: number; rot: number; color: string }
 
+export function OutfitOverlay({ outfit, size = 92 }: { outfit?: State["pet"]["outfit"]; size?: number }) {
+  const equipped = outfit?.equipped ?? {};
+  const pos: Record<string, React.CSSProperties> = {
+    head: { left: "50%", top: "-4%", transform: "translateX(-50%) rotate(-6deg)", fontSize: size * 0.42 },
+    face: { left: "50%", top: "24%", transform: "translateX(-50%)", fontSize: size * 0.38 },
+    neck: { left: "50%", top: "43%", transform: "translateX(-50%)", fontSize: size * 0.4 },
+    body: { left: "68%", top: "55%", transform: "translateX(-50%)", fontSize: size * 0.42 },
+  };
+  return (<>
+    {OUTFITS.filter((item) => equipped[item.slot] === item.id).map((item) => (
+      <span key={item.id} aria-hidden data-outfit={item.id}
+        className="pointer-events-none absolute z-[4] leading-none drop-shadow-[0_2px_3px_rgba(34,49,64,.3)]"
+        style={pos[item.slot]}>{item.emoji}</span>
+    ))}
+  </>);
+}
+
 export function Pet({ state }: { state: State }) {
   const pet = state.pet;
   const queryClient = useQueryClient();
@@ -67,6 +84,7 @@ export function Pet({ state }: { state: State }) {
   const [tab, setTab] = useState<"pet" | "chat">("pet");
   const [foodOpen, setFoodOpen] = useState(false);
   const [playOpen, setPlayOpen] = useState(false);
+  const [outfitOpen, setOutfitOpen] = useState(false);
   const [actionAnim, setActionAnim] = useState("");
   const [effectTags, setEffectTags] = useState<string[]>([]);
   const animTimer = useRef<number>(0);
@@ -465,6 +483,12 @@ export function Pet({ state }: { state: State }) {
     onSuccess: (r, _v, ctx) => { if (!r.ok) rollback(ctx); handleResult(r, "sleep", true); },
     onError: (e, _v, ctx) => { rollback(ctx); mutationError("操作失败了，再试一次。")(e); },
   });
+  const outfitMut = useMutation({
+    mutationFn: (v: { id: string; buy: boolean }) => v.buy ? api.buyOutfit({ id: v.id }) : api.equipOutfit({ id: v.id }),
+    onMutate: (v) => optimistic((s) => v.buy ? optimisticBuyOutfit(s, v.id) : optimisticEquipOutfit(s, v.id), "outfit"),
+    onSuccess: (r, _v, ctx) => { if (!r.ok) rollback(ctx); handleResult(r, "outfit", true); if (r.ok) celebrate(true); },
+    onError: (e, _v, ctx) => { rollback(ctx); mutationError("换装失败了，再试一次。")(e); },
+  });
   const reminderMut = useMutation({
     mutationFn: (time: string) => api.setReminder({ time }),
     onMutate: (time) => optimistic((s) => optimisticSetReminder(s, time), "reminder"),
@@ -590,7 +614,7 @@ export function Pet({ state }: { state: State }) {
       <div
         ref={roamRef}
         role="button"
-        aria-label={`小企鹅${pet.name}，点开宠物面板，可以拖动`}
+        aria-label={`小企鹅${pet.name === "小企鹅" ? "Pengu" : pet.name}，点开宠物面板，可以拖动`}
         tabIndex={0}
         className={`fixed left-0 top-0 z-40 select-none touch-none cursor-grab active:cursor-grabbing ${
           pet.angry ? "pet-angry" : pet.sleeping ? "pet-sleeping" : walking ? "pet-walking" : "pet-idle"}`}
@@ -629,6 +653,7 @@ export function Pet({ state }: { state: State }) {
           className={`pet-img pointer-events-none h-full w-full object-contain drop-shadow-[0_8px_10px_rgba(34,49,64,.25)] ${actionAnim ? `pet-act-${actionAnim}` : ""}`}
           style={{ transform: facingLeft ? "scaleX(-1)" : undefined }}
         />
+        <OutfitOverlay outfit={pet.outfit} size={SIZE} />
         {floats.map((f) => (
           <span key={f.id} className="pet-float" style={{ marginLeft: f.dx }}>{f.text}</span>
         ))}
@@ -645,10 +670,10 @@ export function Pet({ state }: { state: State }) {
           role="dialog" aria-label="小企鹅宠物面板"
         >
           <div className="flex items-center gap-3 border-b border-[var(--border)] bg-[var(--surface2)] px-4 py-3">
-            <img decoding="async" src={penguinSmall.src} alt="" className={`h-12 w-12 object-contain ${actionAnim ? `pet-act-${actionAnim}` : ""}`} />
+            <span className="relative block h-12 w-12 shrink-0"><img decoding="async" src={penguinSmall.src} alt="" className={`h-12 w-12 object-contain ${actionAnim ? `pet-act-${actionAnim}` : ""}`} /><OutfitOverlay outfit={pet.outfit} size={48} /></span>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <span className="truncate px-1 font-display text-xl text-[var(--text)]">{pet.name}</span>
+                <span className="truncate px-1 font-display text-xl text-[var(--text)]">{pet.name === "小企鹅" ? "Pengu" : pet.name}</span>
                 <span className="chip" style={{ background: "var(--amber-soft)" }}>Lv.{pet.level}</span>
               </div>
               <p className="truncate text-[13px] font-bold text-[var(--dim)]">{statusText}</p>
@@ -765,6 +790,45 @@ export function Pet({ state }: { state: State }) {
                   ))}
                 </div>
               )}
+
+              <div className="mt-3 rounded-2xl bg-[var(--surface2)] px-3 py-3">
+                <div className="flex items-center gap-2">
+                  <h3 className="font-extrabold">👗 Pengu 换装</h3>
+                  <span className="text-[12px] font-bold text-[var(--dim)]">金币买装扮，买了自动穿上</span>
+                  <button type="button" aria-expanded={outfitOpen} onClick={() => setOutfitOpen((o) => !o)}
+                    className="ml-auto rounded-full bg-[var(--surface)] px-3 py-1 text-[12px] font-extrabold text-[var(--red)] active:scale-95">
+                    {outfitOpen ? "收起" : "逛商店"}
+                  </button>
+                </div>
+                {outfitOpen && (
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    {OUTFITS.map((item) => {
+                      const owned = pet.outfit.owned.includes(item.id);
+                      const wearing = pet.outfit.equipped[item.slot] === item.id;
+                      return (
+                        <button key={item.id} type="button" disabled={outfitMut.isPending}
+                          aria-label={`${owned ? wearing ? "脱下" : "穿上" : "购买"}${item.name}`}
+                          onClick={() => { if (guardOwner()) outfitMut.mutate({ id: item.id, buy: !owned }); }}
+                          className={`rounded-2xl border-[1.5px] px-3 py-2.5 text-left disabled:opacity-50 ${wearing ? "border-[var(--red)] bg-[var(--red-soft)]" : "border-[var(--border)] bg-[var(--surface)]"}`}>
+                          <span className="text-xl" aria-hidden>{item.emoji}</span>
+                          <span className="ml-1 font-extrabold">{item.name}</span>
+                          <small className="block text-[12px] font-bold text-[var(--dim)]">{item.desc}</small>
+                          <small className="font-extrabold text-[var(--red)]">
+                            {wearing ? "穿着呢 · 点脱下" : owned ? "已拥有 · 点穿上" : `${item.price} 金币购买`}
+                          </small>
+                        </button>
+                      );
+                    })}
+                    {Object.keys(pet.outfit.equipped).length > 0 && (
+                      <button type="button" disabled={outfitMut.isPending}
+                        onClick={() => { if (guardOwner()) outfitMut.mutate({ id: "", buy: false }); }}
+                        className="rounded-2xl border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-left font-extrabold disabled:opacity-50">
+                        全部脱下<small className="block text-[12px] font-bold text-[var(--dim)]">恢复清清爽爽</small>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
 
               {!isOwner && (
                 <div className="mt-3 rounded-2xl bg-[var(--amber-soft)] px-3 py-2.5 text-center">

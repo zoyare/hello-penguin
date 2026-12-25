@@ -5,12 +5,12 @@
 // 整份 Store 用 updated_at 做 CAS，冲突重读重试。
 import {
   appendChatMessages, applyAddLog, applyCheckin, applyDeleteLog, applyFeed,
-  applyFocusComplete, applyMarkReminded, applyPlay, applyRenamePet,
+  applyBuyOutfit, applyEquipOutfit, applyFocusComplete, applyMarkReminded, applyPlay, applyRenamePet,
   applyQuizReward, applySetReminder, applySleepToggle, applyUpdateLog, classifyChat,
   applyAddMistake, applyUpdateMistake, applyDeleteMistake, applyReviewMistake,
   applySubmitMessage, applyApproveMessage, applyDeleteMessage,
   evaluateBadges, badgeMetrics, isLocalFastQuestion, isInScopeQuestion, refusalReply,
-  defaultStore, inventoryText, localReply, normalizeStore, refreshStore,
+  defaultStore, inventoryText, localReply, normalizeOutfit, normalizeStore, refreshStore,
   stateFromStore, toView,
   type ActionResult, type ChatRow, type FoodKey, type LogRow, type PlayKey,
   type State, type Store,
@@ -329,7 +329,7 @@ async function chatCommand(textRaw: string, deepseek?: DeepseekFn, lang?: string
       ]) as [ChatRow, ChatRow];
       return {
         result: {
-          reply, say: "", pet: toView(store.pet, store.checkins),
+          reply, say: "", pet: toView(store.pet, store.checkins, store.outfit),
           directive: { type: "none" as const, minutes: 0 }, userMsg, petMsg,
         },
       };
@@ -389,7 +389,7 @@ async function chatCommand(textRaw: string, deepseek?: DeepseekFn, lang?: string
     store.pet.lastTs = Date.now();
     return {
       result: {
-        reply, say, pet: toView(store.pet, store.checkins), directive, userMsg, petMsg, anim, effect, newBadges,
+        reply, say, pet: toView(store.pet, store.checkins, store.outfit), directive, userMsg, petMsg, anim, effect, newBadges,
       },
       checkinInsert,
     };
@@ -533,7 +533,13 @@ export function validateImportStore(raw: unknown): Store {
       if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v)) badges[k.slice(0, 40)] = v;
     }
   }
-  return { pet, checkins: checkins as string[], logs, chat, nextLogId, nextChatId, quiz, stats, badges };
+  const extra = normalizeStore({ pet, checkins, logs, chat, nextLogId, nextChatId, quiz, stats, badges,
+    mistakes: Array.isArray(s.mistakes) ? s.mistakes : [], nextMistakeId: s.nextMistakeId,
+    messages: Array.isArray(s.messages) ? s.messages : [], nextMessageId: s.nextMessageId,
+    outfit: normalizeOutfit(s.outfit) });
+  return { pet, checkins: checkins as string[], logs, chat, nextLogId, nextChatId, quiz, stats, badges,
+    mistakes: extra.mistakes, nextMistakeId: extra.nextMistakeId,
+    messages: extra.messages, nextMessageId: extra.nextMessageId, outfit: extra.outfit };
 }
 
 export interface ImportResult {
@@ -774,6 +780,14 @@ export async function executePetAction(
       return transact((store) => ({ result: applySleepToggle(store, Boolean(args.sleep)) }));
     case "renamePet":
       return transact((store) => ({ result: applyRenamePet(store, strArg(args, "name", 50)) }));
+    case "buyOutfit": {
+      const id = strArg(args, "id", 50);
+      return transact((store) => ({ result: applyBuyOutfit(store, id) }));
+    }
+    case "equipOutfit": {
+      const id = typeof args.id === "string" ? args.id.slice(0, 50) : "";
+      return transact((store) => ({ result: applyEquipOutfit(store, id) }));
+    }
     case "setReminder": {
       const time = strArg(args, "time", 10);
       if (!/^\d{2}:\d{2}$/.test(time)) throw badRequest("提醒时间不正确。");
@@ -881,7 +895,7 @@ export async function executePetAction(
       if (!messages.length) throw badRequest("聊天内容不能为空。");
       return transact((store) => {
         const rows = appendChatMessages(store, messages);
-        return { result: { ok: true, messages: rows, pet: toView(store.pet, store.checkins) } };
+        return { result: { ok: true, messages: rows, pet: toView(store.pet, store.checkins, store.outfit) } };
       });
     }
     case "importStore": {

@@ -211,7 +211,7 @@ await test("乐观更新：睡觉/打卡/专注/提醒预测与服务端规则�
     assert.match(pet, new RegExp(`onMutate:[^\\n]*${fn}`), `${fn} 已接 onMutate 即时反馈`);
   }
   assert.doesNotMatch(pet, /点这里可以改名|renameMut|FIELDS\.renamePet/, "宠物面板不显示修改名称入口");
-  assert.match(pet, /<span className="truncate px-1 font-display text-xl[^>]*>\{pet\.name\}<\/span>/, "宠物面板只显示名字");
+  assert.match(pet, /pet\.name === "小企鹅" \? "Pengu" : pet\.name/, "宠物面板只显示 Pengu 名字");
   assert.match(pet, /disabled=\{sleepMut\.isPending\}/, "睡觉按钮 pending 防连点");
   assert.match(pet, /disabled=\{checkinMut\.isPending\}/, "打卡按钮 pending 防连点");
   const app = readFileSync(new URL("../app/components/App.tsx", import.meta.url), "utf8");
