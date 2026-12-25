@@ -712,4 +712,7 @@ export const DICT: Record<string, string> = {
 "12 周总进度": "12-week progress",
 "每周完成度（打卡天数 / 7）": "Weekly completion (check-ins / 7)",
 "技能雷达（活动量估算）": "Skill radar (activity estimate)",
+"比赛日提醒：": "Matchday reminder: ",
+"开启比赛日浏览器提醒": "Enable matchday browser alerts",
+"🔔 比赛日浏览器提醒已开启": "🔔 Matchday alerts on",
 };

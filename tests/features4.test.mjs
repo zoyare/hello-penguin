@@ -53,3 +53,19 @@ test("2 雷达：无记录全低、相关日志涨对应轴且封顶 100", () =>
   assert.match(app,/技能雷达（活动量估算）/); assert.match(app,/每周完成度/);
 });
 console.log(`features4 cumulative: ${passed} passed`);
+
+import { matchdayReminder } from "../app/lib/henan.ts";
+test("3 比赛日：今天/明天/3天内提醒，远期与无赛程不吵", () => {
+  const m=(date)=>({event:"",home:"Henan FC",away:"Rival",homeScore:null,awayScore:null,date,timeLocal:"19:35",league:"CSL",venue:"航海体育场",status:""});
+  assert.equal(matchdayReminder([m("2027-03-01")],"2027-03-01").level,"today");
+  assert.equal(matchdayReminder([m("2027-03-02")],"2027-03-01").level,"tomorrow");
+  assert.equal(matchdayReminder([m("2027-03-04")],"2027-03-01").level,"soon");
+  assert.equal(matchdayReminder([m("2027-03-20")],"2027-03-01").level,"none");
+  assert.equal(matchdayReminder([],"2027-03-01").match,null);
+  assert.equal(matchdayReminder([m("2027-02-01")],"2027-03-01").match,null,"过去比赛不提醒");
+  const app=readFileSync(new URL("../app/components/App.tsx",import.meta.url),"utf8");
+  const pet=readFileSync(new URL("../app/components/Pet.tsx",import.meta.url),"utf8");
+  assert.match(app,/比赛日提醒/); assert.match(app,/Notification\.requestPermission/);
+  assert.match(pet,/henan-bubble-/);
+});
+console.log(`features4 cumulative: ${passed} passed`);

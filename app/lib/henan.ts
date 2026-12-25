@@ -97,3 +97,16 @@ export function henanSummaryText(data: HenanData): string {
   if (data.fetchedAt) lines.push(`数据更新于 ${data.fetchedAt.slice(0, 10)}${data.stale ? "（上次同步）" : ""}，来源 TheSportsDB。`);
   return lines.join("\n");
 }
+
+/* ---------- 比赛日提醒 ---------- */
+export interface MatchdayReminder { level: "today" | "tomorrow" | "soon" | "none"; days: number | null; match: HenanMatch | null; text: string }
+export function matchdayReminder(next: HenanMatch[], today: string): MatchdayReminder {
+  const upcoming = next.filter((m) => /^\d{4}-\d{2}-\d{2}$/.test(m.date) && m.date >= today)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const match = upcoming[0] ?? null;
+  if (!match) return { level: "none", days: null, match: null, text: "暂时没有公布的下一场比赛，有赛程了 Pengu 会提醒你。" };
+  const days = Math.round((Date.parse(`${match.date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000);
+  const when = days === 0 ? "就是今天" : days === 1 ? "就在明天" : `还有 ${days} 天`;
+  const level = days === 0 ? "today" : days === 1 ? "tomorrow" : days <= 3 ? "soon" : "none";
+  return { level, days, match, text: `河南队比赛${when} ⚽ ${match.date} ${match.timeLocal} ${match.home} vs ${match.away}${match.venue ? `（${match.venue}）` : ""}。先完成学习打卡，再安心看球！` };
+}

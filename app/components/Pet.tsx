@@ -11,6 +11,7 @@ const FIELDS: any = { chat: { text: {} } };
 import { FOODS_UI, PLAYS_UI } from "./content";
 import { BadgeWall } from "./Badges";
 import { penguinMain, penguinSmall } from "./penguin-assets";
+import { matchdayReminder } from "../lib/henan";
 
 
 const ROAM_LINES = [
@@ -153,6 +154,27 @@ export function Pet({ state }: { state: State }) {
     window.clearTimeout(bubbleTimer.current);
     bubbleTimer.current = window.setTimeout(() => setBubble(""), ms);
   }, []);
+
+  // 河南队比赛日：Pengu 每天最多冒泡提醒一次（无赛程不编造）
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const key = `henan-bubble-${pet.today}`;
+        if (localStorage.getItem(key)) return;
+        const res = await fetch("/api/henan");
+        const data = await res.json();
+        if (cancelled || !data?.ok) return;
+        const reminder = matchdayReminder(data.data.next ?? [], pet.today);
+        if (reminder.level !== "none") {
+          localStorage.setItem(key, "1");
+          say(reminder.text, 6000);
+        }
+      } catch { /* 赛程拉不到就不提醒 */ }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pet.today]);
 
   // 留言待审核：Pengu 提醒主人（访客看不到待审核，也不会被提醒）
   const pendingMessages = isOwner

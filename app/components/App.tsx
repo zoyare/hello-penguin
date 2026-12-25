@@ -11,6 +11,7 @@ import { penguinMain, penguinSmall } from "./penguin-assets";
 import { applyLang, savedLang, type Lang } from "./i18n";
 import { weekStats } from "../lib/poster";
 import { overallProgress, skillRadar, weeklyProgress } from "../lib/progress";
+import { matchdayReminder } from "../lib/henan";
 
 type Page = "home" | "projects" | "log" | "about";
 
@@ -1368,8 +1369,8 @@ function LogForm({ initial, today, onDone }: {
 }
 
 /* ================= 河南队赛程（功能 5/6） ================= */
-interface HenanMatch { home: string; away: string; homeScore: number | null; awayScore: number | null; date: string; timeLocal: string; league: string; venue: string }
-function HenanMatches() {
+interface HenanMatch { event: string; home: string; away: string; homeScore: number | null; awayScore: number | null; date: string; timeLocal: string; league: string; venue: string; status: string }
+function HenanMatches({ today }: { today: string }) {
   const q = useQuery({
     queryKey: ["henan"],
     queryFn: async () => {
@@ -1382,8 +1383,40 @@ function HenanMatches() {
     retry: 1,
   });
   const d = q.data;
+  const reminder = d ? matchdayReminder(d.next, today) : null;
+  const [notifyOn, setNotifyOn] = useState(false);
+  useEffect(() => { try { setNotifyOn(localStorage.getItem("henan-notify") === "1" && "Notification" in window && Notification.permission === "granted"); } catch { /* ignore */ } }, []);
+  useEffect(() => {
+    if (!notifyOn || !reminder?.match || reminder.level === "none") return;
+    try {
+      const key = `henan-notified-${reminder.match.date}`;
+      if (localStorage.getItem(key)) return;
+      new Notification("河南队比赛提醒 ⚽", { body: reminder.text });
+      localStorage.setItem(key, "1");
+    } catch { /* ignore */ }
+  }, [notifyOn, reminder?.match?.date, reminder?.level]);
+  const enableNotify = async () => {
+    try {
+      if (!("Notification" in window)) return;
+      const perm = await Notification.requestPermission();
+      const on = perm === "granted";
+      setNotifyOn(on);
+      localStorage.setItem("henan-notify", on ? "1" : "0");
+    } catch { /* ignore */ }
+  };
   return (
     <div className="px-5 py-3">
+      {reminder && reminder.level !== "none" && (
+        <p role="status" className="mb-3 rounded-2xl bg-[var(--red-soft)] px-3 py-2.5 text-sm font-extrabold text-[var(--red)]">
+          🔔 比赛日提醒：{reminder.text}
+        </p>
+      )}
+      {d && (
+        <button type="button" onClick={enableNotify} aria-pressed={notifyOn}
+          className="mb-3 rounded-full border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[12px] font-extrabold text-[var(--dim)] active:scale-95">
+          {notifyOn ? "🔔 比赛日浏览器提醒已开启" : "开启比赛日浏览器提醒"}
+        </button>
+      )}
       {q.isLoading && <p className="text-sm font-bold text-[var(--dim)]">Pengu 正在查赛程…⚽</p>}
       {q.isError && <p className="text-sm font-bold text-[var(--dim)]">赛程暂时拉不到，不编造比分。比赛日见！</p>}
       {d && d.last.length > 0 && (
@@ -1581,7 +1614,7 @@ function About({ state }: { state: State }) {
               <h3 className="font-display text-[24px]">河南队球迷</h3>
               <p className="text-sm font-bold opacity-90">代码之外看足球。看台上的红色，是比赛日最亮的颜色。</p>
             </div>
-            <HenanMatches />
+            <HenanMatches today={state.pet.today} />
             <div className="flex items-center justify-between px-5 py-3 font-extrabold">
               <span>⚽ 河南队，加油！</span>
               <span className="text-sm text-[var(--dim)]">先写完算法题再看球</span>
