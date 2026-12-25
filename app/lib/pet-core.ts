@@ -62,7 +62,12 @@ export interface PetRow {
 }
 export interface LogRow { id: number; date: string; title: string; body: string; tags: string; checkText: string }
 export interface ChatRow { id: number; role: "me" | "pet"; text: string }
-export interface Store { pet: PetRow; checkins: string[]; logs: LogRow[]; chat: ChatRow[]; nextLogId: number; nextChatId: number }
+export interface Store {
+  pet: PetRow; checkins: string[]; logs: LogRow[]; chat: ChatRow[];
+  nextLogId: number; nextChatId: number;
+  /** 一次性数据迁移幂等标记（importStore 写入，普通操作不改）。 */
+  _migration?: { id: string; at: string };
+}
 
 export interface PetView {
   name: string; hunger: number; mood: number; energy: number;

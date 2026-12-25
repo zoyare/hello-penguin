@@ -10,6 +10,8 @@ import {
   type ActionResult, type ChatRow, type FoodKey, type LogRow, type PlayKey,
   type State, type Store,
 } from "./pet-core.ts";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { configStatus, publishableKey, serviceRoleKey, supabaseUrl } from "./pet-auth.ts";
 
 export class PetApiError extends Error {
@@ -302,10 +304,331 @@ async function chatCommand(textRaw: string, deepseek?: DeepseekFn): Promise<Chat
   });
 }
 
+/* ---------- importStore：一次性数据迁移（仅同步密钥） ----------
+ * Muse 云端版服务端把完整 Store 推过来覆盖 Supabase。
+ * 导入前备份当前 pet_state（本地 backups/ 文件尽力而为——Vercel
+ * serverless 文件系统只读/临时，生产以 Supabase 备份行 + 响应回传
+ * backupStore 为准，调用方落盘到 workspace）；migrationId 幂等；
+ * 写入走 updated_at CAS；checkins 表与 study_logs 镜像随后对齐。 */
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+function isValidDate(v: unknown): v is string {
+  if (typeof v !== "string" || !DATE_RE.test(v)) return false;
+  const [y, m, d] = v.split("-").map(Number);
+  const dt = new Date(Date.UTC(y!, m! - 1, d!));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m! - 1 && dt.getUTCDate() === d;
+}
+function numField(v: unknown, name: string, min: number, max: number, integer = false): number {
+  if (typeof v !== "number" || !Number.isFinite(v) || v < min || v > max
+    || (integer && !Number.isInteger(v))) {
+    throw badRequest(`导入数据字段 ${name} 不合法。`);
+  }
+  return v;
+}
+function strField(v: unknown, name: string, max: number, allowEmpty = true): string {
+  if (typeof v !== "string" || v.length > max || (!allowEmpty && !v.trim())) {
+    throw badRequest(`导入数据字段 ${name} 不合法。`);
+  }
+  return v;
+}
+
+/** 严格校验并构造干净 Store（未知字段丢弃）；非法抛 400，绝不写库。 */
+export function validateImportStore(raw: unknown): Store {
+  const s = asRecord(raw);
+  const p = asRecord(s.pet);
+  if (!s.pet || typeof s.pet !== "object") throw badRequest("导入数据缺少 pet。");
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date());
+  const pet = {
+    name: strField(p.name, "pet.name", 50, false),
+    hunger: numField(p.hunger, "pet.hunger", 0, 100),
+    mood: numField(p.mood, "pet.mood", 0, 100),
+    energy: numField(p.energy, "pet.energy", 0, 100),
+    level: numField(p.level, "pet.level", 1, 999, true),
+    exp: numField(p.exp, "pet.exp", 0, 100000),
+    sleeping: numField(p.sleeping, "pet.sleeping", 0, 1, true),
+    coins: numField(p.coins, "pet.coins", 0, 1_000_000_000, true),
+    invFish: numField(p.invFish, "pet.invFish", 0, 100000, true),
+    invNoodle: numField(p.invNoodle, "pet.invNoodle", 0, 100000, true),
+    invIcecream: numField(p.invIcecream, "pet.invIcecream", 0, 100000, true),
+    invMilk: numField(p.invMilk, "pet.invMilk", 0, 100000, true),
+    reminder: strField(p.reminder, "pet.reminder", 5),
+    lastRemindDate: strField(p.lastRemindDate ?? "", "pet.lastRemindDate", 10),
+    economySince: strField(p.economySince, "pet.economySince", 10),
+    angry: numField(p.angry, "pet.angry", 0, 1, true),
+    angryDays: numField(p.angryDays, "pet.angryDays", 0, 10000, true),
+    angryPenaltyDate: strField(p.angryPenaltyDate ?? "", "pet.angryPenaltyDate", 10),
+    missedDates: strField(p.missedDates ?? "[]", "pet.missedDates", 5000),
+    lastTs: numField(p.lastTs ?? Date.now(), "pet.lastTs", 0, Number.MAX_SAFE_INTEGER),
+  };
+  if (!/^\d{2}:\d{2}$/.test(pet.reminder)) throw badRequest("导入数据字段 pet.reminder 不合法。");
+  for (const [name, v] of [["pet.lastRemindDate", pet.lastRemindDate],
+    ["pet.angryPenaltyDate", pet.angryPenaltyDate]] as const) {
+    if (v !== "" && !isValidDate(v)) throw badRequest(`导入数据字段 ${name} 不合法。`);
+  }
+  if (!isValidDate(pet.economySince)) throw badRequest("导入数据字段 pet.economySince 不合法。");
+  let missed: unknown;
+  try { missed = JSON.parse(pet.missedDates); } catch { throw badRequest("导入数据字段 pet.missedDates 不合法。"); }
+  if (!Array.isArray(missed) || missed.length > 1000 || !missed.every(isValidDate)) {
+    throw badRequest("导入数据字段 pet.missedDates 不合法。");
+  }
+
+  if (!Array.isArray(s.checkins) || s.checkins.length > 10000) throw badRequest("导入数据 checkins 不合法。");
+  const checkins = [...new Set(s.checkins as unknown[])];
+  if (!checkins.every(isValidDate)) throw badRequest("导入数据 checkins 含非法日期。");
+  if (checkins.some((d) => (d as string) > today)) throw badRequest("导入数据 checkins 含未来日期。");
+  checkins.sort();
+
+  if (!Array.isArray(s.logs) || s.logs.length > 5000) throw badRequest("导入数据 logs 不合法。");
+  const logIds = new Set<number>();
+  const logs: LogRow[] = (s.logs as unknown[]).map((rawLog) => {
+    const l = asRecord(rawLog);
+    const id = numField(l.id, "logs.id", 1, Number.MAX_SAFE_INTEGER, true);
+    if (logIds.has(id)) throw badRequest("导入数据 logs id 重复。");
+    logIds.add(id);
+    const date = strField(l.date, "logs.date", 10);
+    if (!isValidDate(date) || date > today) throw badRequest("导入数据 logs.date 不合法。");
+    return {
+      id, date,
+      title: strField(l.title, "logs.title", 200),
+      body: strField(l.body, "logs.body", 20000),
+      tags: strField(l.tags ?? "", "logs.tags", 500),
+      checkText: strField(l.checkText ?? "", "logs.checkText", 2000),
+    };
+  });
+
+  if (!Array.isArray(s.chat) || s.chat.length > 1000) throw badRequest("导入数据 chat 不合法。");
+  const chatIds = new Set<number>();
+  const chat: ChatRow[] = (s.chat as unknown[]).map((rawMsg) => {
+    const m = asRecord(rawMsg);
+    const id = numField(m.id, "chat.id", 1, Number.MAX_SAFE_INTEGER, true);
+    if (chatIds.has(id)) throw badRequest("导入数据 chat id 重复。");
+    chatIds.add(id);
+    if (m.role !== "me" && m.role !== "pet") throw badRequest("导入数据 chat.role 不合法。");
+    return { id, role: m.role, text: strField(m.text, "chat.text", 4000) };
+  });
+
+  const nextLogId = numField(s.nextLogId, "nextLogId", 1, Number.MAX_SAFE_INTEGER, true);
+  const nextChatId = numField(s.nextChatId, "nextChatId", 1, Number.MAX_SAFE_INTEGER, true);
+  if (logs.length && nextLogId <= Math.max(...logIds)) throw badRequest("导入数据 nextLogId 不合法。");
+  if (chat.length && nextChatId <= Math.max(...chatIds)) throw badRequest("导入数据 nextChatId 不合法。");
+
+  return { pet, checkins: checkins as string[], logs, chat, nextLogId, nextChatId };
+}
+
+export interface ImportResult {
+  ok: true;
+  imported: boolean;
+  alreadyImported: boolean;
+  migrationId: string;
+  backupId: string | null;
+  backupFile: string | null;
+  /** 导入前的完整旧 Store，调用方应落盘到 workspace/backups/ 私有备份。 */
+  backupStore: Store | null;
+  warnings: string[];
+  state: State;
+}
+
+async function backupCurrentStore(
+  key: string, oldStore: Store, migrationId: string,
+): Promise<{ backupId: string | null; backupFile: string | null; warnings: string[] }> {
+  const warnings: string[] = [];
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const backupId = `zoyare-backup-${stamp}-${migrationId}`.slice(0, 180);
+  // 1) 本地文件备份（本地/自托管时落到 backups/；Vercel 上只读会失败，走警告）
+  let backupFile: string | null = null;
+  try {
+    const dir = process.env.PET_BACKUP_DIR || path.join(process.cwd(), "backups");
+    await mkdir(dir, { recursive: true });
+    const file = path.join(dir, `pet_state-${stamp}-${migrationId}.json`);
+    await writeFile(file, JSON.stringify(
+      { backedUpAt: new Date().toISOString(), migrationId, store: oldStore }, null, 2), "utf8");
+    backupFile = file;
+  } catch {
+    warnings.push("服务端本地文件备份不可用（serverless 文件系统），已用 Supabase 备份行 + 响应回传 backupStore 代替，请调用方落盘。");
+  }
+  // 2) Supabase 备份行（生产环境的主要持久备份）
+  let savedId: string | null = null;
+  try {
+    const res = await rest("pet_state", key, {
+      method: "POST",
+      headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+      body: JSON.stringify({ id: backupId, state: oldStore, updated_at: new Date().toISOString() }),
+    });
+    if (res.ok) savedId = backupId;
+    else warnings.push(`Supabase 备份行写入失败（HTTP ${res.status}）。`);
+  } catch {
+    warnings.push("Supabase 备份行写入失败（网络错误）。");
+  }
+  return { backupId: savedId, backupFile, warnings };
+}
+
+/** checkins 表按导入日期重建/补齐：删多余、补缺失，已有行保留原奖励信息。 */
+async function syncCheckinsTable(key: string, dates: string[]): Promise<string[]> {
+  const warnings: string[] = [];
+  try {
+    const res = await rest("checkins?select=checkin_date", key);
+    if (!res.ok) return [`checkins 表读取失败（HTTP ${res.status}），未对齐。`];
+    const existing = ((await res.json()) as { checkin_date: string }[]).map((r) => r.checkin_date);
+    const want = new Set(dates);
+    for (const d of existing.filter((d) => !want.has(d))) {
+      const del = await rest(`checkins?checkin_date=eq.${encodeURIComponent(d)}`, key,
+        { method: "DELETE", headers: { Prefer: "return=minimal" } });
+      if (!del.ok) warnings.push(`checkins 表删除多余日期 ${d} 失败（HTTP ${del.status}）。`);
+    }
+    const missing = dates.filter((d) => !existing.includes(d));
+    if (missing.length) {
+      const ins = await rest("checkins?on_conflict=checkin_date", key, {
+        method: "POST",
+        headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+        body: JSON.stringify(missing.map((d) => ({ checkin_date: d, reward_coins: 30, food: null }))),
+      });
+      if (!ins.ok) warnings.push(`checkins 表补齐失败（HTTP ${ins.status}）。`);
+    }
+  } catch {
+    warnings.push("checkins 表对齐失败（网络错误），主 Store 已导入。");
+  }
+  return warnings;
+}
+
+/** study_logs 镜像按导入 logs 对齐；安全迁移 SQL 未执行时回退旧字段重建。 */
+async function syncStudyLogsMirror(key: string, logs: LogRow[]): Promise<string[]> {
+  const warnings: string[] = [];
+  const tagsOf = (l: LogRow) => l.tags ? l.tags.split(/[,，]/).map((x) => x.trim()).filter(Boolean) : [];
+  try {
+    const probe = await rest("study_logs?select=id,client_id", key);
+    if (probe.ok) {
+      const existing = (await probe.json()) as { id: number; client_id: string | null }[];
+      const wantIds = new Set(logs.map((l) => String(l.id)));
+      for (const row of existing) {
+        if (row.client_id == null || !wantIds.has(row.client_id)) {
+          const del = await rest(`study_logs?id=eq.${row.id}`, key,
+            { method: "DELETE", headers: { Prefer: "return=minimal" } });
+          if (!del.ok) warnings.push(`study_logs 镜像删除旧行失败（HTTP ${del.status}）。`);
+        }
+      }
+      for (const log of logs) {
+        const up = await rest("study_logs?on_conflict=client_id", key, {
+          method: "POST",
+          headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+          body: JSON.stringify({
+            client_id: String(log.id), log_date: log.date, title: log.title,
+            content: log.body, check_text: log.checkText, tags: tagsOf(log),
+            updated_at: new Date().toISOString(),
+          }),
+        });
+        if (!up.ok) warnings.push(`study_logs 镜像写入日志 ${log.id} 失败（HTTP ${up.status}）。`);
+      }
+    } else {
+      // 旧表结构（无 client_id）：整表重建镜像，主 Store JSON 仍是数据源。
+      const del = await rest("study_logs?id=gt.0", key,
+        { method: "DELETE", headers: { Prefer: "return=minimal" } });
+      if (!del.ok) warnings.push(`study_logs 旧镜像清理失败（HTTP ${del.status}）。`);
+      if (logs.length) {
+        const ins = await rest("study_logs", key, {
+          method: "POST",
+          headers: { Prefer: "return=minimal" },
+          body: JSON.stringify(logs.map((l) => ({
+            log_date: l.date, title: l.title, content: l.body, tags: tagsOf(l),
+          }))),
+        });
+        if (!ins.ok) warnings.push(`study_logs 旧镜像重建失败（HTTP ${ins.status}）。`);
+      }
+    }
+  } catch {
+    warnings.push("study_logs 镜像对齐失败（网络错误），主 Store 已导入。");
+  }
+  return warnings;
+}
+
+async function importStore(args: Record<string, unknown>): Promise<ImportResult> {
+  const migrationId = typeof args.migrationId === "string" ? args.migrationId : "";
+  if (!/^[A-Za-z0-9._-]{1,128}$/.test(migrationId)) {
+    throw badRequest("migrationId 不合法（1-128 位字母/数字/._-）。");
+  }
+  const storeRaw = args.store && typeof args.store === "object" ? args.store : args;
+  const incoming = validateImportStore(storeRaw); // 先校验，非法绝不触碰线上数据
+  const config = configStatus();
+  const key = serviceRoleKey();
+  if (!supabaseUrl() || !key) {
+    throw new PetApiError(503, "config_missing",
+      "主人模式还没配置好，无法导入数据。", config.missing);
+  }
+  let backedUpForUpdatedAt: string | null | undefined;
+  let backup: Awaited<ReturnType<typeof backupCurrentStore>> | null = null;
+  let backupStore: Store | null = null;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const row = await readRow(key);
+    const current = row ? normalizeStore(clone(row.state)) : defaultStore();
+    if (current._migration?.id === migrationId) {
+      return {
+        ok: true, imported: false, alreadyImported: true, migrationId,
+        backupId: backup?.backupId ?? null, backupFile: backup?.backupFile ?? null,
+        backupStore, warnings: backup?.warnings ?? [],
+        state: stateFromStore(clone(current), true, config),
+      };
+    }
+    if (backedUpForUpdatedAt !== (row?.updated_at ?? null)) {
+      backupStore = clone(current);
+      backup = await backupCurrentStore(key, current, migrationId);
+      backedUpForUpdatedAt = row?.updated_at ?? null;
+      if (!backup.backupId && !backup.backupFile) {
+        throw new PetApiError(503, "backup_failed",
+          "导入前备份失败，已中止导入，线上数据未改动。");
+      }
+    }
+    const next: Store = clone(incoming);
+    next.pet.lastTs = Date.now(); // 避免导入后按旧时间戳双重衰减
+    next._migration = { id: migrationId, at: new Date().toISOString() };
+    const nowIso = new Date().toISOString();
+    let res: Response;
+    if (!row) {
+      res = await rest("pet_state", key, {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ id: "zoyare", state: next, updated_at: nowIso }),
+      });
+    } else if (row.updated_at) {
+      res = await rest(
+        `pet_state?id=eq.zoyare&updated_at=eq.${encodeURIComponent(row.updated_at)}`, key, {
+          method: "PATCH",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify({ state: next, updated_at: nowIso }),
+        });
+    } else {
+      res = await rest("pet_state?id=eq.zoyare", key, {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ state: next, updated_at: nowIso }),
+      });
+    }
+    if (res.ok) {
+      const rows = (await res.json().catch(() => [])) as unknown[];
+      if (Array.isArray(rows) && rows.length > 0) {
+        const warnings = [
+          ...(backup?.warnings ?? []),
+          ...await syncCheckinsTable(key, next.checkins),
+          ...await syncStudyLogsMirror(key, next.logs),
+        ];
+        return {
+          ok: true, imported: true, alreadyImported: false, migrationId,
+          backupId: backup?.backupId ?? null, backupFile: backup?.backupFile ?? null,
+          backupStore, warnings,
+          state: stateFromStore(clone(next), true, config),
+        };
+      }
+      await sleep(30 * (attempt + 1)); // CAS 冲突：重读（可能已被同一迁移导入）
+      continue;
+    }
+    if (res.status === 409) { await sleep(30 * (attempt + 1)); continue; }
+    throw new PetApiError(503, "db_write_failed", "导入写入失败，线上数据未改动，请稍后再试。");
+  }
+  throw new PetApiError(409, "write_conflict", "导入时两边同时操作有点挤，请用同一 migrationId 重试。");
+}
+
 export async function executePetAction(
   action: string,
   argsRaw: unknown,
-  opts: { deepseek?: DeepseekFn } = {},
+  opts: { deepseek?: DeepseekFn; syncAuthorized?: boolean } = {},
 ): Promise<unknown> {
   const args = asRecord(argsRaw);
   switch (action) {
@@ -392,6 +715,13 @@ export async function executePetAction(
         const rows = appendChatMessages(store, messages);
         return { result: { ok: true, messages: rows, pet: toView(store.pet, store.checkins) } };
       });
+    }
+    case "importStore": {
+      // 一次性迁移只认同步密钥，主人 Cookie 不够（防 Cookie 泄露整库覆盖）。
+      if (!opts.syncAuthorized) {
+        throw new PetApiError(401, "unauthorized", "数据迁移只接受同步密钥鉴权。");
+      }
+      return importStore(args);
     }
     default:
       throw badRequest("未知操作。");

@@ -1,6 +1,12 @@
 // 安全版 API 隔离测试：mock Supabase REST + DeepSeek，不碰线上数据/额度。
 // 运行：node tests/pet-api.test.mjs
 import assert from "node:assert";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+const backupDir = mkdtempSync(path.join(tmpdir(), "hp-backups-"));
+process.env.PET_BACKUP_DIR = backupDir;
 
 process.env.SUPABASE_URL = "https://example.supabase.co";
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
@@ -23,7 +29,10 @@ function seedStore() {
 }
 let row = { state: seedStore(), updated_at: "2026-12-25T13:00:00.000Z" };
 let checkinRows = [];
+let studyLogRows = [];
+let backupRows = [];
 let conflictOnce = false;
+let supabaseDown = false;
 let deepseekCalls = 0;
 let writeCalls = 0;
 let lastSupabaseHeaders = {};
@@ -40,9 +49,17 @@ globalThis.fetch = async (url, init = {}) => {
     return json({ choices: [{ message: { content: "嘎嘎，我在陪你学习。" } }] });
   }
   assert.equal(u.hostname, "example.supabase.co");
+  if (supabaseDown) return json({ message: "down" }, 503);
   lastSupabaseHeaders = init.headers ?? {};
   const table = u.pathname.split("/").pop();
   if (table === "pet_state" && method === "GET") return json(row ? [row] : []);
+  if (table === "pet_state" && method === "POST") {
+    const body = JSON.parse(init.body);
+    if (body.id !== "zoyare") { // 备份行
+      if (!backupRows.some((r) => r.id === body.id)) backupRows.push(body);
+      return new Response(null, { status: 201 });
+    }
+  }
   if (table === "pet_state" && (method === "PATCH" || method === "POST")) {
     writeCalls++;
     const body = JSON.parse(init.body);
@@ -61,15 +78,47 @@ globalThis.fetch = async (url, init = {}) => {
     return json([row]);
   }
   if (table === "checkins" && method === "GET") {
-    const date = (u.searchParams.get("checkin_date") ?? "").replace("eq.", "");
+    const raw = u.searchParams.get("checkin_date");
+    if (!raw) return json(checkinRows);
+    const date = raw.replace("eq.", "");
     return json(checkinRows.filter((r) => r.checkin_date === date));
   }
   if (table === "checkins" && method === "POST") {
     const body = JSON.parse(init.body);
-    if (!checkinRows.some((r) => r.checkin_date === body.checkin_date)) checkinRows.push(body);
+    for (const item of Array.isArray(body) ? body : [body]) {
+      if (!checkinRows.some((r) => r.checkin_date === item.checkin_date)) checkinRows.push(item);
+    }
     return new Response(null, { status: 201 });
   }
-  if (table === "study_logs") return new Response(null, { status: 201 });
+  if (table === "checkins" && method === "DELETE") {
+    const date = (u.searchParams.get("checkin_date") ?? "").replace("eq.", "");
+    checkinRows = checkinRows.filter((r) => r.checkin_date !== date);
+    return new Response(null, { status: 204 });
+  }
+  if (table === "study_logs" && method === "GET") return json(studyLogRows);
+  if (table === "study_logs" && method === "POST") {
+    const body = JSON.parse(init.body);
+    for (const item of Array.isArray(body) ? body : [body]) {
+      const i = studyLogRows.findIndex((r) => r.client_id != null && r.client_id === item.client_id);
+      if (i >= 0) studyLogRows[i] = { ...studyLogRows[i], ...item };
+      else studyLogRows.push({ id: studyLogRows.length + 100, ...item });
+    }
+    return new Response(null, { status: 201 });
+  }
+  if (table === "study_logs" && method === "PATCH") {
+    const cid = (u.searchParams.get("client_id") ?? "").replace("eq.", "");
+    const body = JSON.parse(init.body);
+    studyLogRows = studyLogRows.map((r) => (r.client_id === cid ? { ...r, ...body } : r));
+    return new Response(null, { status: 204 });
+  }
+  if (table === "study_logs" && method === "DELETE") {
+    const idEq = u.searchParams.get("id");
+    const cid = u.searchParams.get("client_id");
+    if (idEq?.startsWith("eq.")) studyLogRows = studyLogRows.filter((r) => r.id !== Number(idEq.slice(3)));
+    else if (idEq?.startsWith("gt.")) studyLogRows = [];
+    else if (cid) studyLogRows = studyLogRows.filter((r) => r.client_id !== cid.replace("eq.", ""));
+    return new Response(null, { status: 204 });
+  }
   return json({ message: "not mocked" }, 404);
 };
 
@@ -218,6 +267,157 @@ await test("env 未配置时写操作明确报错不回退 anon 写", async () =
   } finally {
     process.env.SUPABASE_SERVICE_ROLE_KEY = saved;
   }
+});
+
+/* ---------- importStore 一次性迁移：安全/边界/幂等/并发/故障/一致性 ---------- */
+const syncHeaders = { "x-pet-sync-secret": "test-sync-secret-0123456789abcdef" };
+const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date());
+function cloudStore() {
+  return {
+    pet: {
+      name: "小企鹅", hunger: 69, mood: 99, energy: 43, level: 1, exp: 38,
+      sleeping: 0, coins: 30, invFish: 0, invNoodle: 0, invIcecream: 0, invMilk: 0,
+      reminder: "09:30", lastRemindDate: "", economySince: "2026-12-25",
+      angry: 0, angryDays: 0, angryPenaltyDate: "", missedDates: "[]", lastTs: Date.now() - 3600000,
+    },
+    checkins: [today],
+    logs: [{ id: 1, date: today, title: "小企鹅的诞生", body: "出生啦", tags: "", checkText: "" }],
+    chat: [
+      { id: 1, role: "me", text: "你好" },
+      { id: 2, role: "pet", text: "嘎嘎" },
+    ],
+    nextLogId: 2, nextChatId: 3,
+  };
+}
+const importReq = (headers, args) => actionRoute.POST(req("/api/pet/action", {
+  method: "POST", headers, body: { action: "importStore", args },
+}));
+
+await test("安全负向：importStore 未授权/仅Cookie/错误密钥均 401 且不写", async () => {
+  const before = writeCalls;
+  const coinsBefore = row.state.pet.coins;
+  for (const headers of [{}, { cookie: ownerCookie }, { "x-pet-sync-secret": "wrong-secret" }]) {
+    const res = await importReq(headers, { migrationId: "mig-auth", ...cloudStore() });
+    assert.equal(res.status, 401);
+  }
+  assert.equal(writeCalls, before);
+  assert.equal(row.state.pet.coins, coinsBefore);
+  assert.equal(backupRows.length, 0);
+});
+
+await test("边界/非法：14 类非法 Store 与 migrationId 均 400 且不写", async () => {
+  const before = writeCalls;
+  const coinsBefore = row.state.pet.coins;
+  const bad = (mutate) => { const s = cloudStore(); mutate(s); return { migrationId: "mig-bad", ...s }; };
+  const cases = [
+    { migrationId: "mig-bad" }, // 空 Store
+    { ...cloudStore() }, // 缺 migrationId
+    { migrationId: "bad id!", ...cloudStore() },
+    bad((s) => { s.pet = null; }),
+    bad((s) => { s.pet.coins = -1; }),
+    bad((s) => { s.pet.coins = 1.5; }),
+    bad((s) => { s.pet.hunger = 101; }),
+    bad((s) => { s.pet.coins = "30"; }),
+    bad((s) => { s.checkins = ["2999-01-01"]; }), // 未来日期
+    bad((s) => { s.checkins = ["2026-13-40"]; }),
+    bad((s) => { s.logs.push({ ...s.logs[0] }); }), // 日志 id 重复
+    bad((s) => { s.nextLogId = 1; }),
+    bad((s) => { s.chat[0].role = "admin"; }),
+    bad((s) => { s.logs[0].title = "x".repeat(201); }), // 超大字段
+  ];
+  for (const args of cases) {
+    const res = await importReq(syncHeaders, args);
+    assert.equal(res.status, 400, JSON.stringify(args).slice(0, 80));
+  }
+  assert.equal(writeCalls, before);
+  assert.equal(row.state.pet.coins, coinsBefore);
+});
+
+await test("集成/一致性：正常导入覆盖、备份落盘+备份行、checkins/study_logs 对齐", async () => {
+  checkinRows.push({ checkin_date: "2026-12-20", reward_coins: 30, food: "fish" }); // 多余日期应被删
+  studyLogRows.push({ id: 55, client_id: "999", log_date: "2026-12-20", title: "旧镜像" });
+  const coinsBefore = row.state.pet.coins;
+  const res = await importReq(syncHeaders, { migrationId: "cloud-merge-20261225", ...cloudStore() });
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.result.imported, true);
+  assert.equal(data.result.alreadyImported, false);
+  assert.equal(data.result.state.pet.coins, 30);
+  assert.equal(data.result.state.pet.exp, 38);
+  assert.equal(data.result.state.logs[0].title, "小企鹅的诞生");
+  assert.equal(data.result.backupStore.pet.coins, coinsBefore);
+  assert.ok(data.result.backupId?.startsWith("zoyare-backup-"));
+  assert.equal(backupRows.length, 1);
+  assert.equal(backupRows[0].state.pet.coins, coinsBefore);
+  const files = readdirSync(backupDir);
+  assert.equal(files.length, 1);
+  const saved = JSON.parse(readFileSync(path.join(backupDir, files[0]), "utf8"));
+  assert.equal(saved.store.pet.coins, coinsBefore);
+  assert.deepEqual(checkinRows.map((r) => r.checkin_date), [today]);
+  assert.deepEqual(studyLogRows.map((r) => r.client_id), ["1"]);
+  assert.ok(Date.now() - row.state.pet.lastTs < 60000, "lastTs 应更新为导入时刻");
+  assert.equal(row.state._migration.id, "cloud-merge-20261225");
+});
+
+await test("幂等：重复同一 migrationId 不重复导入、不重复备份", async () => {
+  const different = cloudStore();
+  different.pet.coins = 999;
+  const res = await importReq(syncHeaders, { migrationId: "cloud-merge-20261225", ...different });
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.result.imported, false);
+  assert.equal(data.result.alreadyImported, true);
+  assert.equal(row.state.pet.coins, 30);
+  assert.equal(backupRows.length, 1);
+});
+
+await test("回归：导入后今日重复打卡不发奖", async () => {
+  const res = await actionRoute.POST(req("/api/pet/action", {
+    method: "POST", headers: syncHeaders, body: { action: "checkin", args: {} },
+  }));
+  const data = await res.json();
+  assert.equal(data.result.ok, false);
+  assert.equal(data.result.pet.coins, 30);
+});
+
+await test("并发：importStore CAS 冲突后重读重试成功", async () => {
+  conflictOnce = true;
+  const s = cloudStore();
+  s.pet.coins = 31;
+  const res = await importReq(syncHeaders, { migrationId: "mig-cas", ...s });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).result.imported, true);
+  assert.equal(row.state.pet.coins, 31);
+});
+
+await test("边界：极值 Store（0 金币/空日志聊天打卡/满格状态）可导入", async () => {
+  const s = cloudStore();
+  s.pet = { ...s.pet, coins: 0, hunger: 0, mood: 100, energy: 100, exp: 0 };
+  s.checkins = []; s.logs = []; s.chat = []; s.nextLogId = 1; s.nextChatId = 1;
+  const res = await importReq(syncHeaders, { migrationId: "mig-boundary", ...s });
+  assert.equal(res.status, 200);
+  assert.equal(row.state.pet.coins, 0);
+  assert.deepEqual(checkinRows, []);
+  assert.deepEqual(studyLogRows, []);
+});
+
+await test("故障注入：Supabase 不可用时导入/喂食 503 且数据不写坏", async () => {
+  const snapshot = JSON.stringify(row.state);
+  supabaseDown = true;
+  try {
+    const res = await importReq(syncHeaders, { migrationId: "mig-down", ...cloudStore() });
+    assert.equal(res.status, 503);
+    const feed = await actionRoute.POST(req("/api/pet/action", {
+      method: "POST", headers: { cookie: ownerCookie },
+      body: { action: "feed", args: { food: "fish" } },
+    }));
+    assert.equal(feed.status, 503);
+  } finally {
+    supabaseDown = false;
+  }
+  assert.equal(JSON.stringify(row.state), snapshot);
+  const state = await (await stateRoute.GET(req("/api/pet/state"))).json();
+  assert.equal(state.state.pet.coins, 0, "故障恢复后数据仍为导入前状态");
 });
 
 console.log(`\n全部 ${passed} 项测试通过`);

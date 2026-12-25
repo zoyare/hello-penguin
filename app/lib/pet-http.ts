@@ -2,7 +2,7 @@
 import {
   clearPinFailures, configStatus, createOwnerCookieValue, isOwnerRequest,
   ownerCookieHeader, pinRateLimited, recordPinFailure, requestIp, sleep,
-  verifyOwnerPin,
+  verifyOwnerPin, verifySyncSecret,
 } from "./pet-auth.ts";
 import { PetApiError, executePetAction, readPetState } from "./pet-db.ts";
 import { deepseekChat, deepseekReplyForStore, type ChatContext, type HistoryItem } from "./deepseek.ts";
@@ -60,12 +60,6 @@ export async function handlePetUnlock(req: Request): Promise<Response> {
 }
 
 export async function handlePetAction(req: Request): Promise<Response> {
-  if (!isOwnerRequest(req)) {
-    return json(
-      { ok: false, code: "unauthorized", message: "访客只能看小企鹅，主人解锁后才能操作。" },
-      401,
-    );
-  }
   let body: { action?: unknown; args?: unknown };
   try { body = await req.json(); } catch {
     return json({ ok: false, code: "bad_request", message: "请求格式不正确。" }, 400);
@@ -73,9 +67,19 @@ export async function handlePetAction(req: Request): Promise<Response> {
   if (typeof body.action !== "string" || !body.action) {
     return json({ ok: false, code: "bad_request", message: "缺少操作名称。" }, 400);
   }
+  const syncAuthorized = verifySyncSecret(req);
+  // importStore 一次性迁移只认同步密钥，主人 Cookie 不够。
+  const authorized = body.action === "importStore" ? syncAuthorized : isOwnerRequest(req);
+  if (!authorized) {
+    return json(
+      { ok: false, code: "unauthorized", message: "访客只能看小企鹅，主人解锁后才能操作。" },
+      401,
+    );
+  }
   try {
     const result = await executePetAction(body.action, body.args ?? {}, {
       deepseek: deepseekReplyForStore,
+      syncAuthorized,
     });
     return json({ ok: true, result });
   } catch (e) {

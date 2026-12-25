@@ -49,6 +49,38 @@ npm test      # 宠物逻辑回归测试（隔离数据）
 
 未完成上面配置时，站点仍可打开看小企鹅，面板会提示「主人模式待配置」，写操作会被服务端拒绝（不会静默回退到访客可写）。
 
+## 一次性数据迁移 importStore（云端版覆盖 Supabase）
+
+Muse 云端版服务端把完整 Store 一次性推入 Supabase 时调用。**只接受同步密钥头，主人 Cookie 不够**；`migrationId` 幂等，重复调用不重复导入。
+
+```http
+POST /api/pet/action
+x-pet-sync-secret: <PET_SYNC_SECRET>
+Content-Type: application/json
+
+{
+  "action": "importStore",
+  "args": {
+    "migrationId": "cloud-merge-20261225",
+    "pet": { "name": "小企鹅", "hunger": 69, "mood": 99, "energy": 43,
+             "level": 1, "exp": 38, "sleeping": 0, "coins": 30,
+             "invFish": 0, "invNoodle": 0, "invIcecream": 0, "invMilk": 0,
+             "reminder": "09:30", "lastRemindDate": "",
+             "economySince": "2026-12-25", "angry": 0, "angryDays": 0,
+             "angryPenaltyDate": "", "missedDates": "[]", "lastTs": 0 },
+    "checkins": ["2026-12-25"],
+    "logs": [{ "id": 1, "date": "2026-12-25", "title": "小企鹅的诞生",
+               "body": "…", "tags": "", "checkText": "" }],
+    "chat": [{ "id": 1, "role": "me", "text": "你好" }],
+    "nextLogId": 2,
+    "nextChatId": 2
+  }
+}
+```
+
+响应 `result`：`{ imported, alreadyImported, migrationId, backupId, backupFile, backupStore, warnings, state }`。
+导入前先备份当前数据：Supabase `pet_state` 备份行（`backupId`）+ 本地 `backups/` 文件（自托管时；Vercel serverless 文件系统只读，生产以备份行和响应回传的 `backupStore` 为准，调用方应把 `backupStore` 落盘到 workspace 私有备份）。随后按导入数据对齐 `checkins` 表与 `study_logs` 镜像，`pet.lastTs` 更新为导入时刻。结构/数值非法返回 400 不写库。
+
 ## 配置 DeepSeek AI 聊天（可选）
 
 宠物聊天优先调用 DeepSeek（`deepseek-chat`），未配置或调用失败时自动回退本地问答。API key 是服务端密钥，**绝不要写进代码或提交到 GitHub**，代码只读环境变量 `DEEPSEEK_API_KEY`：
