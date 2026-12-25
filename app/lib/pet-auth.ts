@@ -11,7 +11,7 @@ export function supabaseUrl(): string {
   return envValue("SUPABASE_URL") || envValue("NEXT_PUBLIC_SUPABASE_URL");
 }
 export function serviceRoleKey(): string {
-  return envValue("SUPABASE_SERVICE_ROLE_KEY");
+  return envValue("SUPABASE_SERVICE_ROLE_KEY") || envValue("SUPABASE_SECRET_KEY");
 }
 export function publishableKey(): string {
   return envValue("SUPABASE_PUBLISHABLE_KEY")

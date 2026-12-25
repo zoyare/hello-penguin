@@ -31,12 +31,16 @@ const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function restHeaders(key: string, extra: Record<string, string> = {}): Record<string, string> {
-  return {
+  // 新版 sb_publishable_/sb_secret_ 密钥不是 JWT：只放 apikey 头，
+  // 不要当 Authorization: Bearer 用（Supabase 官方文档明确要求）。
+  // 旧版 anon/service_role 是 JWT，兼容地同时带 Bearer。
+  const headers: Record<string, string> = {
     apikey: key,
-    Authorization: `Bearer ${key}`,
     "Content-Type": "application/json",
     ...extra,
   };
+  if (!key.startsWith("sb_")) headers.Authorization = `Bearer ${key}`;
+  return headers;
 }
 async function rest(path: string, key: string, init: RequestInit = {}): Promise<Response> {
   const base = supabaseUrl().replace(/\/$/, "");

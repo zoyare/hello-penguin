@@ -4,8 +4,8 @@ import assert from "node:assert";
 
 process.env.SUPABASE_URL = "https://example.supabase.co";
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
-process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test-publishable";
-process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-role";
+process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "sb_publishable_testonly";
+process.env.SUPABASE_SERVICE_ROLE_KEY = "sb_secret_testonly";
 process.env.PET_OWNER_PIN = "123456";
 process.env.PET_SYNC_SECRET = "test-sync-secret-0123456789abcdef";
 process.env.DEEPSEEK_API_KEY = "test-deepseek";
@@ -26,6 +26,7 @@ let checkinRows = [];
 let conflictOnce = false;
 let deepseekCalls = 0;
 let writeCalls = 0;
+let lastSupabaseHeaders = {};
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { "Content-Type": "application/json" },
@@ -39,6 +40,7 @@ globalThis.fetch = async (url, init = {}) => {
     return json({ choices: [{ message: { content: "嘎嘎，我在陪你学习。" } }] });
   }
   assert.equal(u.hostname, "example.supabase.co");
+  lastSupabaseHeaders = init.headers ?? {};
   const table = u.pathname.split("/").pop();
   if (table === "pet_state" && method === "GET") return json(row ? [row] : []);
   if (table === "pet_state" && (method === "PATCH" || method === "POST")) {
@@ -92,6 +94,11 @@ await test("访客可读状态且 isOwner=false", async () => {
   assert.equal(data.state.isOwner, false);
   assert.equal(data.state.pet.coins, 30);
   assert.equal(data.state.config.writeConfigured, true);
+});
+
+await test("新版 sb_secret_ 密钥只走 apikey 头不当 Bearer", async () => {
+  assert.equal(lastSupabaseHeaders.apikey, "sb_secret_testonly");
+  assert.ok(!("Authorization" in lastSupabaseHeaders), "sb_ 密钥不得出现在 Authorization 头");
 });
 
 await test("未授权写被拒且不改数据", async () => {

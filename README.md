@@ -31,15 +31,15 @@ npm test      # 宠物逻辑回归测试（隔离数据）
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY` = anon public key
 5. 在 Vercel 里 Redeploy 一次即可；打卡后在 Supabase 的 `pet_state` 表能看到数据即成功。
 
-> 注意：anon/publishable key 是公开密钥，可以放前端；安全迁移后它只能读数据。`service_role` key 绝不能放前端或 GitHub，只能填 Vercel 服务端环境变量（见下一节）。
+> 注意：anon/publishable key 是公开密钥，可以放前端；安全迁移后它只能读数据。secret key（`sb_secret_`）绝不能放前端或 GitHub，只能填 Vercel 服务端环境变量（见下一节）。
 
 ## 配置安全版主人模式（访客只读，必填）
 
 正式版读状态公开，打卡/喂食/陪玩/写日志/AI 聊天都要主人身份：浏览器输一次 PIN 后 Cookie 记住设备 90 天；Muse 云端版服务端用同步密钥调用同一 API。
 
-1. 打开 Supabase 项目 **Project Settings → API Keys**，复制 `service_role` secret key（不要发聊天、不要截图外传）。
+1. 打开 Supabase 项目 **Project Settings → API Keys**，复制 secret key（新版以 `sb_secret_` 开头，等同旧 `service_role`）（不要发聊天、不要截图外传）。
 2. 打开 Vercel 项目 **Settings → Environment Variables**，逐个添加（勾选 Production / Preview / Development）：
-   - `SUPABASE_SERVICE_ROLE_KEY` = 上一步复制的 service_role key
+   - `SUPABASE_SERVICE_ROLE_KEY` = 上一步复制的 secret key（`sb_secret_` 开头）
    - `PET_OWNER_PIN` = 你自己定的主人 PIN（建议 6 位以上数字）
    - `PET_SYNC_SECRET` = 自己编一串 32 位以上的随机字符（云端版同步调用和 Cookie 签名用）
    - 可选 `PET_COOKIE_SECRET`：不填则用 `PET_SYNC_SECRET` 签名 Cookie
