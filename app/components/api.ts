@@ -2,7 +2,8 @@
 // 界面组件与 Muse 云端版逐行一致；这里复刻云端版 server/src/actions.ts 的
 // 宠物逻辑（先学习后吃饭、衰减、生气、文案），存储换成 Supabase
 // （pet_state jsonb 单行 + checkins + study_logs），未配置 env 时回退
-// localStorage。AI 聊天为本地问答（不付费），指令类消息真实执行。
+// localStorage。AI 聊天优先走服务端 /api/chat（DeepSeek，key 只在
+// Vercel 环境变量里），未配置/失败时回退本地问答；指令类消息真实执行。
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 const PLAN_START = "2026-12-28";
@@ -341,7 +342,37 @@ async function doSleepToggle(sleep: boolean): Promise<ActionResult> {
     : { ok: true, message: "睡饱啦，精力满满！开始学习吧。", say: "睡饱啦，精力满满！", pet: view(), leveled: false };
 }
 
-/* ---------- local chat (no paid model; commands execute for real) ---------- */
+/* ---------- DeepSeek chat via server route; local fallback ---------- */
+async function deepseekReply(
+  t: string, pet: PetRow, dates: string[], history: ChatRow[],
+): Promise<string | null> {
+  try {
+    const view = toView(pet, dates);
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text: t,
+        history: history.slice(-8).map((h) => ({ role: h.role, text: h.text })),
+        context: {
+          petName: pet.name, level: pet.level, coins: pet.coins,
+          hunger: pet.hunger, mood: pet.mood, energy: pet.energy,
+          angry: !!pet.angry, sleeping: !!pet.sleeping,
+          checkedToday: view.checkedToday, streak: view.streak,
+          totalCheckins: dates.length, today: view.today,
+          planDayIndex: view.planDayIndex, inventory: inventoryText(pet),
+        },
+      }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.ok && typeof data.reply === "string" && data.reply ? data.reply : null;
+  } catch {
+    return null;
+  }
+}
+
+/* ---------- local chat fallback (commands execute for real) ---------- */
 function localReply(t: string, pet: PetRow, dates: string[]): string {
   const today = shanghaiNow().date;
   const dayIndex = dayDiff(today, PLAN_START);
@@ -366,7 +397,7 @@ function localReply(t: string, pet: PetRow, dates: string[]): string {
     const r = op === "+" ? a + b : op === "-" ? a - b : op === "/" ? (b === 0 ? NaN : a / b) : a * b;
     return Number.isNaN(r) ? "除数不能是 0 哦。" : `${a} ${op} ${b} = ${Math.round(r * 100) / 100}。算完啦，继续学习吧。`;
   }
-  return "唔，这个我还不太懂。正式版的我是本地问答小助手，问我「今天学什么」「我有多少金币」，或者说「打卡」「喂我吃面」「陪我玩」，我都能真的执行。想聊学习问题，去 Muse 里找我聊哦。";
+  return "唔，这个我还不太懂。问我「今天学什么」「我有多少金币」，或者说「打卡」「喂我吃面」「陪我玩」，我都能真的执行。";
 }
 
 export const api = {
@@ -472,7 +503,9 @@ export const api = {
     } else {
       const { pet, dates } = await refresh();
       petViewNow = toView(pet, dates);
-      reply = localReply(t, pet, dates);
+      const history = s0.chat.slice(0, -1);
+      const ai = await deepseekReply(t, pet, dates, history);
+      reply = ai ?? `${localReply(t, pet, dates)}\n（DeepSeek 未配置或暂时不可用，这是本地问答回复）`;
     }
 
     const s1 = await loadStore();
