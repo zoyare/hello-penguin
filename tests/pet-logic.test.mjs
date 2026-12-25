@@ -6,6 +6,7 @@ import {
   applyCheckin, applyFeed, applyPlay, classifyChat, localReply, migrateOldStore,
   optimisticCheckin, optimisticFeed, optimisticFocusComplete, optimisticPlay,
   optimisticRenamePet, optimisticSetReminder, optimisticSleepToggle, stateFromStore,
+  thinkingText,
 } from "../app/lib/pet-core.ts";
 
 function seedStore(petOverrides = {}, storeOverrides = {}) {
@@ -118,7 +119,7 @@ await test("聊天指令分类", async () => {
 
 await test("聊天即时反馈与访客只读实现", async () => {
   const pet = readFileSync(new URL("../app/components/Pet.tsx", import.meta.url), "utf8");
-  assert.match(pet, /让我想想…/);
+  assert.match(pet, /pending\.thinking/, "思考气泡文案随问题类型变化");
   assert.match(pet, /网络有点慢/);
   assert.match(pet, /8000/);
   assert.match(pet, /再发一次/);
@@ -209,6 +210,20 @@ await test("乐观更新：睡觉/打卡/专注/改名/提醒预测与服务端�
   const app = readFileSync(new URL("../app/components/App.tsx", import.meta.url), "utf8");
   assert.match(app, /乐观删除/, "日志删除即时反馈");
   assert.match(app, /乐观保存/, "日志保存即时反馈");
+});
+
+await test("思考气泡：文案随问题类型变化且发送即出现", async () => {
+  assert.equal(thinkingText("最近学了什么？看看学习日志"), "翻你的笔记中…");
+  assert.equal(thinkingText("你什么时候出生的？"), "翻你的笔记中…");
+  assert.equal(thinkingText("今天几号？"), "看看我的小时钟…");
+  assert.equal(thinkingText("今天学什么？"), "翻翻学习计划…");
+  assert.equal(thinkingText("我学完了，打卡"), "收到，马上办…");
+  assert.equal(thinkingText("讲个笑话"), "让我想想…");
+  const pet = readFileSync(new URL("../app/components/Pet.tsx", import.meta.url), "utf8");
+  assert.match(pet, /data-thinking-bubble/, "思考气泡有明确标记");
+  assert.match(pet, /thinkingText\(t\)/, "发送时按问题类型生成思考文案");
+  assert.match(pet, /450 - \(Date\.now\(\) - sentAt\)/, "快速指令思考气泡至少短暂可见");
+  assert.match(pet, /chat-thinking-img/, "企鹅歪头眨眼动画");
 });
 
 await test("本地问答能读学习日志：出生与笔记查询", async () => {

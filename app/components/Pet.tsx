@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   api, optimisticCheckin, optimisticFeed, optimisticFocusComplete, optimisticPlay,
-  optimisticRenamePet, optimisticSetReminder, optimisticSleepToggle,
+  optimisticRenamePet, optimisticSetReminder, optimisticSleepToggle, thinkingText,
   PetApiClientError, type PlayKey, type State,
 } from "./api";
 
@@ -866,7 +866,7 @@ function ChatPane({ state, say, onDirective, onCelebrate, onAnim }: {
   const queryClient = useQueryClient();
   const [input, setInput] = useState("");
   // 乐观消息：发送瞬间就显示，不等服务端；失败保留并可重试
-  const [pending, setPending] = useState<{ tempId: number; text: string; failed: boolean } | null>(null);
+  const [pending, setPending] = useState<{ tempId: number; text: string; failed: boolean; thinking: string; sentAt: number } | null>(null);
   const [slow, setSlow] = useState(false);
   const [freshIds, setFreshIds] = useState<Set<number>>(new Set());
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -884,13 +884,20 @@ function ChatPane({ state, say, onDirective, onCelebrate, onAnim }: {
     const t = text.trim();
     if (!t || typing) return;
     const tempId = -(Date.now() + ++tempSeq.current);
-    setPending({ tempId, text: t, failed: false });
+    const thinking = thinkingText(t);
+    // 发送瞬间思考气泡立刻出现（聊天列表 + 散步企鹅头顶气泡），回复到达才替换
+    setPending({ tempId, text: t, failed: false, thinking, sentAt: Date.now() });
+    say(thinking, 8000);
     setFreshIds((prev) => new Set(prev).add(tempId));
     setSlow(false);
     window.clearTimeout(slowTimer.current);
     slowTimer.current = window.setTimeout(() => setSlow(true), 8000);
     setInput("");
-    api.chat({ text: t }).then((r) => {
+    const sentAt = Date.now();
+    api.chat({ text: t }).then(async (r) => {
+      // 快速指令也让思考气泡至少短暂可见（约 450ms），不故意拖慢正常回复
+      const wait = 450 - (Date.now() - sentAt);
+      if (wait > 0) await new Promise((res) => window.setTimeout(res, wait));
       window.clearTimeout(slowTimer.current);
       setSlow(false);
       // 同一帧把乐观消息换成真实消息 + 回复淡入，不整份重拉、不闪消失
@@ -959,11 +966,11 @@ function ChatPane({ state, say, onDirective, onCelebrate, onAnim }: {
             </div>
           </div>
         )}
-        {typing && (
-          <div className="chat-msg-in flex items-start gap-2" aria-label="Pengu 正在思考">
-            <img src={penguinSmall.src} alt="" className="chat-thinking-img h-8 w-8 shrink-0 object-contain" />
-            <div className="rounded-2xl rounded-tl-sm bg-[var(--surface2)] px-3 py-2.5 text-sm font-bold text-[var(--dim)]">
-              {slow ? "网络有点慢，我还在想…" : "让我想想…"}
+        {typing && pending && (
+          <div className="chat-msg-in flex items-start gap-2" role="status" aria-live="polite" aria-label="Pengu 正在思考" data-thinking-bubble>
+            <img src={penguinSmall.src} alt="" className="chat-thinking-img h-10 w-10 shrink-0 object-contain" />
+            <div className="rounded-2xl rounded-tl-sm border-[1.5px] border-[var(--border)] bg-[var(--ice-soft)] px-3.5 py-2.5 text-sm font-extrabold text-[var(--navy)] shadow-[var(--shadow)]">
+              {slow ? "网络有点慢，我还在想…" : pending.thinking}
               <span className="typing-dot" /><span className="typing-dot" /><span className="typing-dot" />
             </div>
           </div>

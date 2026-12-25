@@ -547,6 +547,16 @@ export type ChatCommand =
   | { type: "reminder"; time: string }
   | { type: "free" };
 
+/* 思考气泡文案：随问题类型变化，让用户看见 Pengu 在干什么。 */
+export function thinkingText(text: string): string {
+  const t = text.trim();
+  if (/日志|笔记|学了什么|学了啥|出生|生日|诞生|记录/.test(t)) return "翻你的笔记中…";
+  if (/几号|日期|星期|周几|几点|时间/.test(t)) return "看看我的小时钟…";
+  if (/今天学什么|任务|计划|路线/.test(t)) return "翻翻学习计划…";
+  if (/打卡|学完了|喂|吃面|吃鱼|摸摸|滑冰|转圈|睡觉|叫醒|专注/.test(t)) return "收到，马上办…";
+  return "让我想想…";
+}
+
 export function classifyChat(text: string): ChatCommand {
   const t = text.trim();
   const isCheckinCmd = !/打卡图|热力图|为什么|怎么|吗|？|\?/.test(t)

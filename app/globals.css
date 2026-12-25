@@ -87,7 +87,7 @@
 .pet-float { position: absolute; left: 50%; top: -6px; font-size: 20px; pointer-events: none; animation: pg-float-up 1.3s ease-out forwards; z-index: 5; }
 .pet-burst { position: absolute; left: 50%; top: 40%; width: 8px; height: 8px; border-radius: 2px; pointer-events: none; animation: pg-burst .8s ease-out forwards; z-index: 5; }
 .pet-foot { position: fixed; width: 9px; height: 6px; border-radius: 50%; background: var(--ice); pointer-events: none; z-index: 30; animation: pg-foot 2.4s ease-out forwards; }
-.typing-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--dim); margin: 0 1.5px; animation: pg-typing 1.1s infinite; }
+.typing-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--red); margin: 0 2px; vertical-align: middle; animation: pg-typing 1.1s infinite; }
 .typing-dot:nth-child(2) { animation-delay: .15s; } .typing-dot:nth-child(3) { animation-delay: .3s; }
 .snowflake { position: fixed; top: 0; border-radius: 50%; background: #fff; opacity: .65; pointer-events: none; z-index: 1; animation: pg-snow linear infinite; }
 
@@ -167,7 +167,7 @@
 /* chat instant feedback + feeding/play actions (transform/opacity only) */
 @keyframes pg-chat-in { 0% { opacity: 0; transform: translateY(8px); } 100% { opacity: 1; transform: translateY(0); } }
 .chat-msg-in { animation: pg-chat-in .28s ease-out; will-change: transform, opacity; }
-@keyframes pg-thinking { 0%,100% { transform: rotate(-7deg) translateY(0); } 50% { transform: rotate(5deg) translateY(-2px); } }
+@keyframes pg-thinking { 0%,100% { transform: rotate(-8deg) translateY(0) scale(1,1); } 45% { transform: rotate(6deg) translateY(-3px) scale(1,1); } 55% { transform: rotate(6deg) translateY(-2px) scale(1.04,.92); } 65% { transform: rotate(2deg) translateY(-2px) scale(1,1); } }
 .chat-thinking-img { animation: pg-thinking .9s ease-in-out infinite; transform-origin: 50% 80%; }
 @keyframes pg-act-chew { 0%,100% { transform: translateY(0) scale(1,1); } 25% { transform: translateY(2px) scale(1.05,.94); } 55% { transform: translateY(-7px) scale(.97,1.04); } 80% { transform: translateY(1px) scale(1.03,.97); } }
 @keyframes pg-act-shiver { 0%,100% { transform: translateX(0) rotate(0); } 20% { transform: translateX(-3px) rotate(-3deg); } 40% { transform: translateX(3px) rotate(3deg); } 60% { transform: translateX(-3px) rotate(-2deg); } 80% { transform: translateX(2px) rotate(2deg); } }
