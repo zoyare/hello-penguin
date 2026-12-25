@@ -160,24 +160,24 @@ export function App() {
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
       <a href="#main" className="skip-link">跳到主要内容</a>
       <Snow />
-      <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)]/90 backdrop-blur pt-safe">
+      <header className="sticky top-0 z-30 border-b border-[var(--border)]/70 bg-[var(--bg)]/75 shadow-[0_6px_24px_-12px_rgba(43,58,74,0.25)] backdrop-blur-xl backdrop-saturate-150 pt-safe">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-2.5 px-4 py-3 sm:px-6 md:flex-nowrap md:gap-6 md:py-3.5">
           {/* 左：logo + 站名 */}
           <button type="button" onClick={() => go("home")} aria-label="回到首页"
-            className="flex shrink-0 items-center gap-2.5">
-            <img decoding="async" src={penguinSmall.src} alt="" className="h-10 w-10 object-contain" />
+            className="group flex shrink-0 items-center gap-2.5 rounded-full py-0.5 pr-2 transition-transform active:scale-95">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[var(--ice-soft)] shadow-[inset_0_0_0_1.5px_var(--border),0_4px_10px_-4px_rgba(43,58,74,0.35)] transition-transform duration-300 group-hover:-rotate-6 group-hover:scale-105"><img decoding="async" src={penguinSmall.src} alt="" className="h-9 w-9 object-contain" /></span>
             <span className="text-left leading-tight">
-              <span className="block whitespace-nowrap font-display text-lg">Hello<span className="text-[var(--red)]">,</span> Penguin</span>
+              <span className="block whitespace-nowrap font-display text-lg tracking-wide">Hello<span className="text-[var(--red)]">,</span> Penguin</span>
               <span className="hidden text-[11px] font-bold text-[var(--dim)] min-[420px]:block">zoyare 的个人网站</span>
             </span>
           </button>
           {/* 中：导航胶囊，全部在顶部；手机第二行四等分，桌面居中单行 */}
-          <nav className="order-3 grid w-full grid-cols-4 items-center gap-1 rounded-full bg-[var(--surface2)] p-1 md:order-none md:mx-auto md:flex md:w-auto" aria-label="主导航">
+          <nav className="order-3 grid w-full grid-cols-4 items-center gap-1 rounded-full bg-[var(--surface2)]/80 p-1 shadow-[inset_0_1px_3px_rgba(43,58,74,0.12),inset_0_0_0_1px_var(--border)] backdrop-blur md:order-none md:mx-auto md:flex md:w-auto" aria-label="主导航">
             {NAV.map((n) => (
               <button key={n.key} type="button" onClick={() => go(n.key)}
                 aria-current={page === n.key ? "page" : undefined}
-                className={`min-h-10 whitespace-nowrap rounded-full px-1 py-2 text-center text-[13px] font-extrabold transition-colors sm:text-sm md:min-h-0 md:px-4 lg:px-5 ${
-                  page === n.key ? "bg-[var(--red)] text-white" : "text-[var(--dim)] hover:text-[var(--text)]"}`}>
+                className={`min-h-10 whitespace-nowrap rounded-full px-1 py-2 text-center text-[13px] font-extrabold tracking-wide transition-all duration-200 active:scale-95 sm:text-sm md:min-h-0 md:px-4 lg:px-5 ${
+                  page === n.key ? "bg-[var(--red)] text-white shadow-[0_6px_14px_-6px_rgba(214,69,65,0.65)]" : "text-[var(--dim)] hover:bg-[var(--surface)] hover:text-[var(--text)] hover:shadow-[0_3px_8px_-4px_rgba(43,58,74,0.3)]"}`}>
                 {n.label}
               </button>
             ))}
@@ -185,12 +185,12 @@ export function App() {
           {/* 右：语言 + 联系，与导航分组分隔 */}
           <div className="ml-auto flex shrink-0 items-center gap-2 md:ml-0 md:border-l md:border-[var(--border)] md:pl-5">
             <button type="button" onClick={toggleLang} aria-label="Switch language / 切换语言"
-              className="whitespace-nowrap rounded-full bg-[var(--surface2)] px-3 py-2 text-sm font-extrabold text-[var(--dim)] transition-transform active:scale-95">
+              className="whitespace-nowrap rounded-full bg-[var(--surface2)]/80 px-3 py-2 text-sm font-extrabold text-[var(--dim)] shadow-[inset_0_0_0_1px_var(--border)] transition-all duration-200 hover:bg-[var(--surface)] hover:text-[var(--text)] active:scale-95">
               {lang === "en" ? "中文" : "EN"}
             </button>
             <button type="button" onClick={() => setContactOpen(true)}
               aria-haspopup="dialog" aria-expanded={contactOpen}
-              className="whitespace-nowrap rounded-full bg-[var(--ice-soft)] px-4 py-2 text-sm font-extrabold text-[var(--navy)] transition-transform active:scale-95">
+              className="whitespace-nowrap rounded-full bg-[var(--ice-soft)] px-4 py-2 text-sm font-extrabold text-[var(--navy)] shadow-[inset_0_0_0_1px_var(--border),0_4px_10px_-6px_rgba(43,58,74,0.4)] transition-all duration-200 hover:-translate-y-px hover:shadow-[inset_0_0_0_1px_var(--border),0_8px_16px_-8px_rgba(43,58,74,0.45)] active:scale-95">
               联系我
             </button>
           </div>

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 const app = readFileSync(new URL("../app/components/App.tsx", import.meta.url), "utf8");
 
 // 导航全部在顶部：手机第二行四等分胶囊，桌面居中单行
-assert.match(app, /order-3 grid w-full grid-cols-4 items-center gap-1 rounded-full bg-\[var\(--surface2\)\] p-1 md:order-none md:mx-auto md:flex md:w-auto/);
+assert.match(app, /order-3 grid w-full grid-cols-4 items-center gap-1 rounded-full bg-\[var\(--surface2\)\]\/80 p-1 [^"]*md:order-none md:mx-auto md:flex md:w-auto/);
 // 无手机底部悬浮栏
 assert.ok(!app.includes("手机底部悬浮导航"), "bottom nav removed");
 assert.ok(!/fixed inset-x-3 bottom-3 z-30 grid grid-cols-4/.test(app), "no fixed bottom nav");
@@ -19,4 +19,9 @@ assert.match(app, /block whitespace-nowrap font-display text-lg/);
 // 底部栏取消后主区域不再预留大底部间距
 assert.ok(!app.includes("pb-28"), "no pb-28 reserve");
 
-console.log("nav tests passed: 7");
+// 美化：毛玻璃、胶囊选中阴影、hover 动效、logo 圆底
+assert.match(app, /backdrop-blur-xl backdrop-saturate-150/);
+assert.match(app, /shadow-\[0_6px_14px_-6px_rgba\(214,69,65,0\.65\)\]/);
+assert.match(app, /hover:bg-\[var\(--surface\)\] hover:text-\[var\(--text\)\]/);
+assert.match(app, /rounded-full bg-\[var\(--ice-soft\)\] shadow-\[inset_0_0_0_1\.5px_var\(--border\)/);
+console.log("nav tests passed: 11");
