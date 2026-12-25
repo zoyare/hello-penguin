@@ -9,6 +9,7 @@ import { BadgeWall } from "./Badges";
 import { PLAN_NOTES, PLAN_START, PLAN_DAYS, RESOURCES, ROAD, addDaysStr, dateLabel } from "./content";
 import { penguinMain, penguinSmall } from "./penguin-assets";
 import { applyLang, savedLang, type Lang } from "./i18n";
+import { weekStats } from "../lib/poster";
 
 type Page = "home" | "projects" | "log" | "about";
 
@@ -149,6 +150,21 @@ export function App() {
     applyLang(next);
   };
   const [contactOpen, setContactOpen] = useState(false);
+  const [theme, setTheme] = useState<"auto" | "dark" | "light">("auto");
+  useEffect(() => {
+    try {
+      const t = localStorage.getItem("hp-theme");
+      if (t === "dark" || t === "light") { setTheme(t); document.documentElement.dataset.theme = t; }
+    } catch { /* ignore */ }
+  }, []);
+  const cycleTheme = () => {
+    const next = theme === "auto" ? "dark" : theme === "dark" ? "light" : "auto";
+    setTheme(next);
+    try {
+      if (next === "auto") { localStorage.removeItem("hp-theme"); delete document.documentElement.dataset.theme; }
+      else { localStorage.setItem("hp-theme", next); document.documentElement.dataset.theme = next; }
+    } catch { /* ignore */ }
+  };
   const state = useQuery({ queryKey: ["state"], queryFn: () => api.getState({}) });
 
   const go = (p: Page) => {
@@ -184,6 +200,12 @@ export function App() {
           </nav>
           {/* 右：语言 + 联系，与导航分组分隔 */}
           <div className="ml-auto flex shrink-0 items-center gap-2 md:ml-0 md:border-l md:border-[var(--border)] md:pl-5">
+            <button type="button" onClick={cycleTheme}
+              aria-label={theme === "auto" ? "深色模式：跟随系统，点击切换" : theme === "dark" ? "深色模式：夜空，点击切换" : "深色模式：浅色，点击切换"}
+              title={theme === "auto" ? "跟随系统" : theme === "dark" ? "企鹅夜空" : "浅色"}
+              className="whitespace-nowrap rounded-full bg-[var(--surface2)]/80 px-3 py-2 text-sm font-extrabold text-[var(--dim)] shadow-[inset_0_0_0_1px_var(--border)] transition-all duration-200 hover:bg-[var(--surface)] hover:text-[var(--text)] active:scale-95">
+              {theme === "auto" ? "🌗" : theme === "dark" ? "🌙" : "☀️"}
+            </button>
             <button type="button" onClick={toggleLang} aria-label="Switch language / 切换语言"
               className="whitespace-nowrap rounded-full bg-[var(--surface2)]/80 px-3 py-2 text-sm font-extrabold text-[var(--dim)] shadow-[inset_0_0_0_1px_var(--border)] transition-all duration-200 hover:bg-[var(--surface)] hover:text-[var(--text)] active:scale-95">
               {lang === "en" ? "中文" : "EN"}
@@ -577,8 +599,62 @@ function GithubActivity() {
 }
 
 /* ================= Projects ================= */
+
+const PROJECT_DETAILS = [
+  { id: "hello-penguin", name: "Hello, Penguin", status: "已上线", emoji: "🐧",
+    intro: "我的个人网站 + 宠物小企鹅 Pengu：学习日志、打卡热力图、成就徽章、错题卡点本、河南队赛程、访客留言板，Pengu 是能读我笔记的知识库小助手。云端版与正式版共用 Supabase 一份数据，访客只读、主人 PIN 解锁。",
+    stack: ["Next.js", "React", "TypeScript", "Tailwind CSS", "Supabase", "Vercel", "DeepSeek API"],
+    links: [["正式版网站", "https://hello-penguin.vercel.app"], ["GitHub 仓库", "https://github.com/zoyare/hello-penguin"]],
+    highlights: ["乐观更新：喂食陪玩点击即时反馈，失败自动回滚", "安全版数据层：服务端密钥、RLS、每日快照备份", "PWA + SEO + 中英文 + 访问统计"] },
+  { id: "dsh-chinese", name: "dsh-chinese", status: "开源维护中", emoji: "🛠️",
+    intro: "GitHub 开源项目，带自动化 CI/CD 流水线，持续维护更新。",
+    stack: ["GitHub Actions", "CI/CD"],
+    links: [["GitHub 仓库", "https://github.com/zoyare/dsh-chinese"]],
+    highlights: ["自动化构建与发布", "开源协作流程"] },
+  { id: "food-locator", name: "food-locator", status: "已部署", emoji: "🍜",
+    intro: "食品定位应用，已部署到 Vercel 可在线访问。",
+    stack: ["Web 前端", "Vercel"],
+    links: [["GitHub 仓库", "https://github.com/zoyare/food-locator"]],
+    highlights: ["真实部署上线", "定位与检索"] },
+  { id: "ai-task", name: "AI 学习任务管理器", status: "12 月 28 日开工", emoji: "🥚",
+    intro: "第一个 AI 小应用：大目标交给大模型拆解成可执行任务，保存、查看、标记完成。从命令行长成 FastAPI 服务，12 周计划前两周的主线项目。",
+    stack: ["Python", "FastAPI", "Pydantic", "大模型 API", "SQLite"],
+    links: [["GitHub 主页", "https://github.com/zoyare"]],
+    highlights: ["结构化输出校验", "空白重写验收"] },
+  { id: "rag", name: "RAG 知识库问答", status: "计划中 · 第 7–9 周", emoji: "📚",
+    intro: "12 周主项目：上传文档、提问、返回答案并附引用来源，重点练文档切分、向量检索与减少幻觉。",
+    stack: ["Embedding", "向量数据库", "检索与重排"],
+    links: [["GitHub 主页", "https://github.com/zoyare"]],
+    highlights: ["引用来源可溯源", "答错记录驱动优化"] },
+] as const;
+
 function Projects() {
   const [openQa, setOpenQa] = useState(0);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const detail = PROJECT_DETAILS.find((d) => d.id === detailId);
+  if (detail) {
+    return (
+      <div className="pt-8">
+        <button type="button" onClick={() => setDetailId(null)} className="btn-ghost active:scale-95">← 返回项目列表</button>
+        <div className="card mt-4 p-6">
+          <span className="chip">{detail.status}</span>
+          <h1 className="mt-2 font-display text-[34px]">{detail.emoji} {detail.name}</h1>
+          <p className="mt-2 max-w-2xl leading-relaxed text-[var(--dim)]">{detail.intro}</p>
+          <h2 className="mt-5 font-display text-xl">技术栈</h2>
+          <div className="mt-2 flex flex-wrap gap-1.5">{detail.stack.map((t) => <span key={t} className="chip">{t}</span>)}</div>
+          <h2 className="mt-5 font-display text-xl">亮点</h2>
+          <ul className="mt-2 list-disc space-y-1 pl-5 leading-relaxed text-[var(--dim)]">
+            {detail.highlights.map((h) => <li key={h}>{h}</li>)}
+          </ul>
+          <div className="mt-5 flex flex-wrap gap-2">
+            {detail.links.map(([label, href]) => (
+              <a key={href + label} href={href} target="_blank" rel="noopener noreferrer" className="btn-red active:scale-95">{label} ↗</a>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="pt-8">
       <h1 className="font-display text-[34px]">项目孵化园</h1>
@@ -587,6 +663,18 @@ function Projects() {
       </p>
 
       <GithubActivity />
+
+      <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {PROJECT_DETAILS.map((d) => (
+          <button key={d.id} type="button" onClick={() => setDetailId(d.id)}
+            className="card p-4 text-left transition-transform hover:-translate-y-0.5 active:scale-[0.98]">
+            <span className="chip">{d.status}</span>
+            <h3 className="mt-2 font-display text-xl">{d.emoji} {d.name}</h3>
+            <p className="mt-1 line-clamp-2 text-sm leading-relaxed text-[var(--dim)]">{d.intro}</p>
+            <span className="mt-2 inline-block text-sm font-extrabold text-[var(--red)]">查看详情 →</span>
+          </button>
+        ))}
+      </div>
 
       <div className="card mt-5 p-5">
         <span className="chip" style={{ background: "var(--amber-soft)" }}>正在孵化中 · 12 月 28 日开工</span>
@@ -694,6 +782,76 @@ function Projects() {
   );
 }
 
+
+/* ================= 每周学习海报 ================= */
+function WeeklyPoster({ state }: { state: State }) {
+  const [busy, setBusy] = useState(false);
+  const stats = weekStats({
+    today: state.pet.today, checkins: state.checkins, logs: state.logs,
+    badges: state.badges, coins: state.pet.coins, streak: state.pet.streak, level: state.pet.level,
+  });
+  const download = async () => {
+    setBusy(true);
+    try {
+      const c = document.createElement("canvas");
+      c.width = 1080; c.height = 1350;
+      const x = c.getContext("2d")!;
+      const g = x.createLinearGradient(0, 0, 0, 1350);
+      g.addColorStop(0, "#e3f1f8"); g.addColorStop(1, "#ffffff");
+      x.fillStyle = g; x.fillRect(0, 0, 1080, 1350);
+      x.fillStyle = "#2b3a4a"; x.textAlign = "center";
+      x.font = "900 72px 'Noto Sans SC', sans-serif";
+      x.fillText("本周学习海报", 540, 150);
+      x.font = "700 40px 'Noto Sans SC', sans-serif"; x.fillStyle = "#5f7183";
+      x.fillText(`${stats.start} — ${stats.end}`, 540, 220);
+      const img = new Image();
+      img.src = penguinMain.src;
+      await img.decode().catch(() => undefined);
+      x.drawImage(img, 390, 260, 300, 300);
+      const rows: [string, string][] = [
+        ["打卡", `${stats.checkinDays} 天`], ["学习日志", `${stats.logCount} 篇`],
+        ["连续打卡", `${stats.streak} 天`], ["成就徽章", `${stats.badgesUnlocked} 枚`],
+        ["金币", `${stats.coins}`], ["Pengu 等级", `Lv.${stats.level}`],
+      ];
+      rows.forEach(([k, v], i) => {
+        const cx = 290 + (i % 2) * 500, cy = 680 + Math.floor(i / 2) * 150;
+        x.fillStyle = "#ffffff";
+        x.beginPath(); x.roundRect(cx - 210, cy - 62, 420, 124, 28); x.fill();
+        x.fillStyle = "#5f7183"; x.font = "700 34px 'Noto Sans SC', sans-serif";
+        x.fillText(k, cx, cy - 8);
+        x.fillStyle = "#df3a35"; x.font = "900 52px 'Noto Sans SC', sans-serif";
+        x.fillText(v, cx, cy + 48);
+      });
+      x.fillStyle = "#2b3a4a"; x.font = "700 36px 'Noto Sans SC', sans-serif";
+      const titles = stats.logTitles.length ? stats.logTitles.map((t) => `《${t}》`).join(" ") : "这周还没写日志，下周补上";
+      x.fillText(titles.slice(0, 34), 540, 1180);
+      if (stats.badgesThisWeek.length) {
+        x.fillStyle = "#f59e2c";
+        x.fillText(`新徽章：${stats.badgesThisWeek.join("、")}`.slice(0, 30), 540, 1245);
+      }
+      x.fillStyle = "#5f7183"; x.font = "700 32px 'Noto Sans SC', sans-serif";
+      x.fillText("Hello, Penguin · zoyare", 540, 1310);
+      const a = document.createElement("a");
+      a.href = c.toDataURL("image/png");
+      a.download = `hello-penguin-week-${stats.end}.png`;
+      a.click();
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="card mt-5 flex flex-wrap items-center gap-3 p-5">
+      <div className="min-w-0 flex-1">
+        <h2 className="font-display text-[22px]">每周学习海报</h2>
+        <p className="text-sm font-bold text-[var(--dim)]">
+          近 7 天打卡 {stats.checkinDays} 天 · 日志 {stats.logCount} 篇 · 徽章 {stats.badgesUnlocked} 枚 · 金币 {stats.coins}
+        </p>
+      </div>
+      <button type="button" onClick={download} disabled={busy} className="btn-red active:scale-95 disabled:opacity-50">
+        {busy ? "生成中…" : "下载分享图"}
+      </button>
+    </div>
+  );
+}
+
 /* ================= Study log ================= */
 function StudyLog({ state }: { state: State }) {
   const pet = state.pet;
@@ -756,6 +914,7 @@ function StudyLog({ state }: { state: State }) {
       <p className="mt-1 max-w-2xl font-bold leading-relaxed text-[var(--dim)]">
         每天一篇：知识点、独立任务、验收标准。打卡热力图在最上面——坚持了多少天，一眼能看到。
       </p>
+      <WeeklyPoster state={state} />
 
       <div className="card mt-5 p-5">
         <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">

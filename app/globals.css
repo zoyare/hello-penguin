@@ -197,3 +197,24 @@
   padding: 10px 18px; border-radius: 999px; transition: top .2s;
 }
 .skip-link:focus-visible { top: 12px; }
+
+/* 手动深色（企鹅夜空）/ 浅色覆盖，跟随系统为默认 */
+:root[data-theme="dark"] { color-scheme: dark;
+  --bg: #0b1622; --bg2: #10202f; --surface: #16283a; --surface2: #1c3347;
+  --text: #edf4f8; --dim: #a7bccb; --border: #2b4356;
+  --accent: #ff6b64; --on-accent: #2b0f0e; --red: #ff6b64; --red-soft: #3d2628;
+  --navy: #dbeaf3; --ice: #3d6a85; --ice-soft: #1c3647;
+  --amber: #ffb04d; --amber-soft: #3a2e1c; --green: #4cc98a; --green-soft: #1d362a;
+  --shadow: 0 10px 30px rgba(0,0,0,.4); --shadow-sm: 0 4px 14px rgba(0,0,0,.35);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] body {
+  background: radial-gradient(1200px 600px at 80% -10%, #1d3a52 0%, transparent 60%),
+    radial-gradient(900px 500px at 10% 0%, #173048 0%, transparent 55%), var(--bg);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) body {
+    background: radial-gradient(1200px 600px at 80% -10%, #1d3a52 0%, transparent 60%),
+      radial-gradient(900px 500px at 10% 0%, #173048 0%, transparent 55%), var(--bg);
+  }
+}
