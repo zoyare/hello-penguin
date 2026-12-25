@@ -13,7 +13,7 @@ function addDays(date: string, n: number): string {
 export function weekStats(input: {
   today: string; checkins: string[];
   logs: { date: string; title: string }[];
-  badges: { name: string; unlocked: boolean; unlockedDate: string }[];
+  badges: { name: string; unlocked: boolean; unlockedAt?: string }[];
   coins: number; streak: number; level: number;
 }): WeekStats {
   const end = input.today;
@@ -26,7 +26,7 @@ export function weekStats(input: {
     logCount: logs.length,
     logTitles: logs.map((l) => l.title).slice(0, 4),
     badgesUnlocked: input.badges.filter((b) => b.unlocked).length,
-    badgesThisWeek: input.badges.filter((b) => b.unlocked && inWeek(b.unlockedDate)).map((b) => b.name),
+    badgesThisWeek: input.badges.filter((b) => b.unlocked && inWeek(b.unlockedAt ?? "")).map((b) => b.name),
     coins: input.coins, streak: input.streak, level: input.level,
   };
 }

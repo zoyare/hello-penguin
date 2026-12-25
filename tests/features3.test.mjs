@@ -11,8 +11,8 @@ const st = weekStats({
   checkins: ["2026-12-20", "2026-12-25", "2026-12-26"],
   logs: [{ date: "2026-12-19", title: "旧" }, { date: "2026-12-25", title: "小企鹅的诞生" }],
   badges: [
-    { name: "破壳第一天", unlocked: true, unlockedDate: "2026-12-25" },
-    { name: "三天小火苗", unlocked: false, unlockedDate: "" },
+    { name: "破壳第一天", unlocked: true, unlockedAt: "2026-12-25" },
+    { name: "三天小火苗", unlocked: false, unlockedAt: "" },
   ],
   coins: 22, streak: 1, level: 2,
 });
