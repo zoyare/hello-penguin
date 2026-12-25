@@ -10,7 +10,7 @@ import {
   applyAddMistake, applyUpdateMistake, applyDeleteMistake, applyReviewMistake,
   applySubmitMessage, applyApproveMessage, applyDeleteMessage,
   evaluateBadges, badgeMetrics, isLocalFastQuestion, isInScopeQuestion, refusalReply,
-  defaultStore, inventoryText, localReply, normalizeOutfit, normalizeStore, refreshStore,
+  defaultStore, inventoryText, localReply, normalizeOutfit, OUTFITS, normalizeStore, refreshStore,
   stateFromStore, toView,
   type ActionResult, type ChatRow, type FoodKey, type LogRow, type PlayKey,
   type State, type Store,
@@ -781,12 +781,17 @@ export async function executePetAction(
     case "renamePet":
       return transact((store) => ({ result: applyRenamePet(store, strArg(args, "name", 50)) }));
     case "buyOutfit": {
-      const id = strArg(args, "id", 50);
-      return transact((store) => ({ result: applyBuyOutfit(store, id) }));
+      // 云端契约：buyOutfit { item }（兼容旧 { id }）
+      const item = typeof args.item === "string" && args.item ? args.item.slice(0, 50) : strArg(args, "id", 50);
+      return transact((store) => ({ result: applyBuyOutfit(store, item) }));
     }
     case "equipOutfit": {
-      const id = typeof args.id === "string" ? args.id.slice(0, 50) : "";
-      return transact((store) => ({ result: applyEquipOutfit(store, id) }));
+      // 云端契约：equipOutfit { slot, item }，item="" 卸下该部位（兼容旧 { id }）
+      const item = typeof args.item === "string" ? args.item.slice(0, 50)
+        : typeof args.id === "string" ? args.id.slice(0, 50) : "";
+      let slot = typeof args.slot === "string" ? args.slot.slice(0, 20) : "";
+      if (!slot && item) slot = OUTFITS.find((x) => x.id === item)?.slot ?? "";
+      return transact((store) => ({ result: applyEquipOutfit(store, slot, item) }));
     }
     case "setReminder": {
       const time = strArg(args, "time", 10);

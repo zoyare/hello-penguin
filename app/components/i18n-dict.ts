@@ -715,4 +715,11 @@ export const DICT: Record<string, string> = {
 "比赛日提醒：": "Matchday reminder: ",
 "开启比赛日浏览器提醒": "Enable matchday browser alerts",
 "🔔 比赛日浏览器提醒已开启": "🔔 Matchday alerts on",
+"蝴蝶结": "Bow",
+"棒球帽": "Baseball cap",
+"毛线帽": "Wool hat",
+"圆框眼镜": "Round glasses",
+"墨镜": "Sunglasses",
+"学士帽": "Graduation cap",
+"企鹅皇冠": "Penguin crown",
 };

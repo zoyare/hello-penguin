@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type State } from "./api";
 
 const FIELDS: any = { addLog: { title: {}, body: {}, tags: {}, checkText: {} } };
-import { Pet } from "./Pet";
+import { OutfitOverlay, Pet } from "./Pet";
 import { BadgeWall } from "./Badges";
 import { PLAN_NOTES, PLAN_START, PLAN_DAYS, RESOURCES, ROAD, addDaysStr, dateLabel } from "./content";
 import { penguinMain, penguinSmall } from "./penguin-assets";
@@ -343,6 +343,7 @@ function Home({ state, go }: { state: State; go: (p: Page) => void }) {
                 <span key={jumpKey} className={`relative block ${jumpKey > 0 ? "hero-penguin-jump" : ""}`}>
                   <img decoding="async" src={penguinMain.src} alt="可爱的小企鹅形象" draggable={false}
                     className="block w-full object-contain drop-shadow-[0_14px_18px_rgba(34,49,64,.22)]" />
+                  <OutfitOverlay outfit={state.pet.outfit} size={260} />
                   <span className="hero-penguin-eyelid hero-penguin-eyelid-left" aria-hidden />
                   <span className="hero-penguin-eyelid hero-penguin-eyelid-right" aria-hidden />
                 </span>

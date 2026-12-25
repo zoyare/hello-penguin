@@ -506,8 +506,9 @@ export function Pet({ state }: { state: State }) {
     onError: (e, _v, ctx) => { rollback(ctx); mutationError("操作失败了，再试一次。")(e); },
   });
   const outfitMut = useMutation({
-    mutationFn: (v: { id: string; buy: boolean }) => v.buy ? api.buyOutfit({ id: v.id }) : api.equipOutfit({ id: v.id }),
-    onMutate: (v) => optimistic((s) => v.buy ? optimisticBuyOutfit(s, v.id) : optimisticEquipOutfit(s, v.id), "outfit"),
+    mutationFn: (v: { id: string; slot: string; buy: boolean; wearing: boolean }) =>
+      v.buy ? api.buyOutfit({ item: v.id }) : api.equipOutfit({ slot: v.slot, item: v.wearing ? "" : v.id }),
+    onMutate: (v) => optimistic((s) => v.buy ? optimisticBuyOutfit(s, v.id) : optimisticEquipOutfit(s, v.slot, v.wearing ? "" : v.id), "outfit"),
     onSuccess: (r, _v, ctx) => { if (!r.ok) rollback(ctx); handleResult(r, "outfit", true); if (r.ok) celebrate(true); },
     onError: (e, _v, ctx) => { rollback(ctx); mutationError("换装失败了，再试一次。")(e); },
   });
@@ -830,7 +831,7 @@ export function Pet({ state }: { state: State }) {
                       return (
                         <button key={item.id} type="button" disabled={outfitMut.isPending}
                           aria-label={`${owned ? wearing ? "脱下" : "穿上" : "购买"}${item.name}`}
-                          onClick={() => { if (guardOwner()) outfitMut.mutate({ id: item.id, buy: !owned }); }}
+                          onClick={() => { if (guardOwner()) outfitMut.mutate({ id: item.id, slot: item.slot, buy: !owned, wearing }); }}
                           className={`rounded-2xl border-[1.5px] px-3 py-2.5 text-left disabled:opacity-50 ${wearing ? "border-[var(--red)] bg-[var(--red-soft)]" : "border-[var(--border)] bg-[var(--surface)]"}`}>
                           <span className="text-xl" aria-hidden>{item.emoji}</span>
                           <span className="ml-1 font-extrabold">{item.name}</span>
@@ -841,13 +842,6 @@ export function Pet({ state }: { state: State }) {
                         </button>
                       );
                     })}
-                    {Object.keys(pet.outfit.equipped).length > 0 && (
-                      <button type="button" disabled={outfitMut.isPending}
-                        onClick={() => { if (guardOwner()) outfitMut.mutate({ id: "", buy: false }); }}
-                        className="rounded-2xl border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-left font-extrabold disabled:opacity-50">
-                        全部脱下<small className="block text-[12px] font-bold text-[var(--dim)]">恢复清清爽爽</small>
-                      </button>
-                    )}
                   </div>
                 )}
               </div>

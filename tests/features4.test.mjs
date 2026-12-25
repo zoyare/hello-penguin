@@ -8,25 +8,25 @@ function test(name, fn) { fn(); passed++; console.log(`ok ${passed} - ${name}`);
 const seed = (coins=100) => { const s=defaultStore(); s.pet.coins=coins; s.pet.name="小企鹅"; return s; };
 
 test("1 换装：金币不足不扣费不拥有", () => {
-  const s=seed(10); const r=applyBuyOutfit(s,"ice-hat");
+  const s=seed(10); const r=applyBuyOutfit(s,"wool-hat");
   assert.equal(r.ok,false); assert.equal(s.pet.coins,10); assert.deepEqual(s.outfit.owned,[]);
 });
 test("1 换装：购买扣币、自动穿上、重复购买不重复扣", () => {
-  const s=seed(100); const r=applyBuyOutfit(s,"ice-hat");
-  assert.equal(r.ok,true); assert.equal(s.pet.coins,70); assert.equal(r.pet.outfit.equipped.head,"ice-hat");
-  const again=applyBuyOutfit(s,"ice-hat"); assert.equal(again.ok,true); assert.equal(s.pet.coins,70);
+  const s=seed(100); const r=applyBuyOutfit(s,"wool-hat");
+  assert.equal(r.ok,true); assert.equal(s.pet.coins,55); assert.equal(r.pet.outfit.equipped.head,"wool-hat");
+  const again=applyBuyOutfit(s,"wool-hat"); assert.equal(again.ok,false,"已拥有拒绝"); assert.equal(s.pet.coins,55,"不重复扣币");
 });
 test("1 换装：同槽替换、点已穿脱下、全部脱下、未拥有拒绝", () => {
-  const s=seed(200); applyBuyOutfit(s,"ice-hat"); applyBuyOutfit(s,"bow");
+  const s=seed(200); applyBuyOutfit(s,"wool-hat"); applyBuyOutfit(s,"bow");
   assert.equal(s.outfit.equipped.head,"bow");
-  assert.equal(applyEquipOutfit(s,"bow").pet.outfit.equipped.head,undefined);
-  applyEquipOutfit(s,"ice-hat"); applyBuyOutfit(s,"glasses");
-  assert.equal(applyEquipOutfit(s,"").pet.outfit.equipped.face,undefined);
-  assert.equal(applyEquipOutfit(s,"crown").ok,false);
+  assert.equal(applyEquipOutfit(s,"head","").pet.outfit.equipped.head,undefined);
+  applyEquipOutfit(s,"head","wool-hat"); applyBuyOutfit(s,"glasses");
+  assert.equal(applyEquipOutfit(s,"face","").pet.outfit.equipped.face,undefined);
+  assert.equal(applyEquipOutfit(s,"head","crown").ok,false); assert.equal(applyEquipOutfit(s,"face","bow").ok,false,"部位不匹配拒绝");
 });
 test("1 换装：normalize 过滤坏数据且未拥有不能装备", () => {
-  assert.deepEqual(normalizeOutfit({owned:["ice-hat","bad"],equipped:{head:"ice-hat",face:"glasses"}}),
-    {owned:["ice-hat"],equipped:{head:"ice-hat"}});
+  assert.deepEqual(normalizeOutfit({owned:["wool-hat","bad"],equipped:{head:"wool-hat",face:"glasses"}}),
+    {owned:["wool-hat"],equipped:{head:"wool-hat"}});
   const s=normalizeStore({...seed(),outfit:{owned:["glasses"],equipped:{face:"glasses"}}});
   assert.equal(stateFromStore(s,false).pet.outfit.equipped.face,"glasses","访客可看装扮");
 });
@@ -67,5 +67,19 @@ test("3 比赛日：今天/明天/3天内提醒，远期与无赛程不吵", () 
   const pet=readFileSync(new URL("../app/components/Pet.tsx",import.meta.url),"utf8");
   assert.match(app,/比赛日提醒/); assert.match(app,/Notification\.requestPermission/);
   assert.match(pet,/henan-bubble-/);
+});
+console.log(`features4 cumulative: ${passed} passed`);
+
+import { OUTFITS } from "../app/lib/pet-core.ts";
+test("1 换装契约：9 件 id/价格与云端一致，action 参数 item 与 slot/item", () => {
+  assert.deepEqual(OUTFITS.map(x=>[x.id,x.price,x.slot]), [
+    ["red-scarf",30,"neck"],["bow",25,"head"],["cap",40,"head"],["wool-hat",45,"head"],
+    ["glasses",35,"face"],["sunglasses",50,"face"],["henan-jersey",60,"body"],
+    ["grad-cap",80,"head"],["crown",120,"head"]]);
+  const db=readFileSync(new URL("../app/lib/pet-db.ts",import.meta.url),"utf8");
+  assert.match(db,/buyOutfit \{ item \}/); assert.match(db,/equipOutfit \{ slot, item \}/);
+  const st=stateFromStore(normalizeStore({...seed(),outfit:{owned:["bow"],equipped:{head:"bow"}}}),false);
+  assert.deepEqual(st.pet.outfit,{owned:["bow"],equipped:{head:"bow"}});
+  assert.deepEqual(st.outfit,st.pet.outfit);
 });
 console.log(`features4 cumulative: ${passed} passed`);

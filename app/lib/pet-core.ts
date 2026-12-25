@@ -39,24 +39,26 @@ export type PlayKey = keyof typeof PLAYS;
 export type OutfitSlot = "head" | "face" | "neck" | "body";
 export interface OutfitItem { id: string; name: string; emoji: string; slot: OutfitSlot; price: number; desc: string }
 export const OUTFITS: OutfitItem[] = [
-  { id: "ice-hat", name: "冰蓝毛线帽", emoji: "🧢", slot: "head", price: 30, desc: "暖呼呼，学习不冻脑袋" },
-  { id: "bow", name: "粉色蝴蝶结", emoji: "🎀", slot: "head", price: 25, desc: "可爱加倍" },
-  { id: "crown", name: "企鹅小皇冠", emoji: "👑", slot: "head", price: 120, desc: "坚持打卡的王冠" },
-  { id: "glasses", name: "学霸眼镜", emoji: "👓", slot: "face", price: 40, desc: "看代码更清楚" },
-  { id: "star-glasses", name: "星星墨镜", emoji: "🕶️", slot: "face", price: 55, desc: "比赛日耍帅" },
-  { id: "red-scarf", name: "河南红围巾", emoji: "🧣", slot: "neck", price: 35, desc: "看台上的红色" },
-  { id: "henan-jersey", name: "河南队球衣", emoji: "👕", slot: "body", price: 80, desc: "比赛日穿它加油" },
-  { id: "study-backpack", name: "学习小书包", emoji: "🎒", slot: "body", price: 60, desc: "装满笔记和勇气" },
+  { id: "red-scarf", name: "河南红围巾", emoji: "🧣", slot: "neck", price: 30, desc: "看台上的红色" },
+  { id: "bow", name: "蝴蝶结", emoji: "🎀", slot: "head", price: 25, desc: "可爱加倍" },
+  { id: "cap", name: "棒球帽", emoji: "🧢", slot: "head", price: 40, desc: "出门看球戴它" },
+  { id: "wool-hat", name: "毛线帽", emoji: "🧶", slot: "head", price: 45, desc: "暖呼呼，学习不冻脑袋" },
+  { id: "glasses", name: "圆框眼镜", emoji: "👓", slot: "face", price: 35, desc: "看代码更清楚" },
+  { id: "sunglasses", name: "墨镜", emoji: "🕶️", slot: "face", price: 50, desc: "比赛日耍帅" },
+  { id: "henan-jersey", name: "河南队球衣", emoji: "👕", slot: "body", price: 60, desc: "比赛日穿它加油" },
+  { id: "grad-cap", name: "学士帽", emoji: "🎓", slot: "head", price: 80, desc: "毕业和上岸的仪式感" },
+  { id: "crown", name: "企鹅皇冠", emoji: "👑", slot: "head", price: 120, desc: "坚持打卡的王冠" },
 ];
 export interface OutfitState { owned: string[]; equipped: Partial<Record<OutfitSlot, string>> }
 export function normalizeOutfit(raw: unknown): OutfitState {
   const r = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
   const ids = new Set(OUTFITS.map((x) => x.id));
-  const owned = Array.isArray(r.owned) ? [...new Set(r.owned.filter((x): x is string => typeof x === "string" && ids.has(x)))] : [];
+  const alias: Record<string, string> = { "ice-hat": "wool-hat", "star-glasses": "sunglasses" };
+  const owned = Array.isArray(r.owned) ? [...new Set(r.owned.map((x) => typeof x === "string" ? (alias[x] ?? x) : x).filter((x): x is string => typeof x === "string" && ids.has(x)))] : [];
   const eqRaw = r.equipped && typeof r.equipped === "object" ? r.equipped as Record<string, unknown> : {};
   const equipped: OutfitState["equipped"] = {};
   for (const item of OUTFITS) {
-    if (eqRaw[item.slot] === item.id && owned.includes(item.id)) equipped[item.slot] = item.id;
+    if ((eqRaw[item.slot] === item.id || alias[String(eqRaw[item.slot])] === item.id) && owned.includes(item.id)) equipped[item.slot] = item.id;
   }
   return { owned, equipped };
 }
@@ -144,6 +146,8 @@ export interface State {
   mistakes: MistakeRow[];
   /** 留言板：访客只看已审核，主人看全部（含待审核）。 */
   messages: MessageRow[];
+  /** Pengu 换装（与 pet.outfit 同一份，访客可见）。 */
+  outfit: OutfitState;
 }
 export interface ActionResult { ok: boolean; message: string; say: string; pet: PetView; leveled: boolean; effect?: string[]; anim?: string; newBadges?: BadgeView[] }
 
@@ -348,6 +352,7 @@ export function stateFromStore(s: Store, isOwner: boolean, config?: PetConfigSta
     messages: [...(s.messages ?? [])]
       .filter((m) => isOwner || m.status === "approved")
       .sort((a, b) => b.id - a.id).slice(0, 100),
+    outfit: normalizeOutfit(s.outfit),
   };
 }
 
@@ -505,8 +510,7 @@ export function applyBuyOutfit(s: Store, id: string): ActionResult {
   if (!item) return { ok: false, message: "这件装扮不存在哦。", say: "这件装扮不存在", pet: view(), leveled: false };
   s.outfit = normalizeOutfit(s.outfit);
   if (s.outfit.owned.includes(id)) {
-    s.outfit.equipped[item.slot] = id;
-    return { ok: true, message: `已经有「${item.name}」啦，给你穿上 ${item.emoji}`, say: `穿上${item.name}啦`, pet: view(), leveled: false, effect: [item.emoji] };
+    return { ok: false, message: `「${item.name}」已经拥有啦，不重复扣金币。点它就能穿上。`, say: "这件已经有啦", pet: view(), leveled: false };
   }
   if (pet.coins < item.price) {
     return { ok: false, message: `金币不够买「${item.name}」：要 ${item.price} 金币，你只有 ${pet.coins}。完成学习任务打卡攒金币吧。`, say: "金币不够，先打卡攒金币", pet: view(), leveled: false };
@@ -518,23 +522,31 @@ export function applyBuyOutfit(s: Store, id: string): ActionResult {
   pet.lastTs = Date.now();
   return { ok: true, message: `买下「${item.name}」${item.emoji} 花了 ${item.price} 金币，还剩 ${pet.coins}，已经穿上啦！`, say: `新装扮「${item.name}」，好看吗？`, pet: view(), leveled: false, effect: [item.emoji, "心情 +6"] };
 }
-export function applyEquipOutfit(s: Store, id: string): ActionResult {
+export function applyEquipOutfit(s: Store, slot: string, id: string): ActionResult {
   const { pet, dates } = refreshStore(s);
   s.outfit = normalizeOutfit(s.outfit);
   const view = () => toView(pet, dates, s.outfit);
+  const slots: OutfitSlot[] = ["head", "face", "neck", "body"];
+  if (!slots.includes(slot as OutfitSlot)) {
+    return { ok: false, message: "装扮部位不正确（head/face/neck/body）。", say: "部位不对哦", pet: view(), leveled: false };
+  }
+  const sl = slot as OutfitSlot;
   if (!id) {
-    s.outfit.equipped = {};
-    return { ok: true, message: "装扮都脱下啦，恢复清清爽爽的 Pengu。", say: "清清爽爽啦", pet: view(), leveled: false };
+    const removed = OUTFITS.find((x) => x.id === s.outfit.equipped[sl]);
+    delete s.outfit.equipped[sl];
+    pet.lastTs = Date.now();
+    return { ok: true, message: removed ? `脱下「${removed.name}」啦` : "这个部位本来就没穿装扮。", say: removed ? `脱下${removed.name}啦` : "清清爽爽啦", pet: view(), leveled: false };
   }
   const item = OUTFITS.find((x) => x.id === id);
-  if (!item || !s.outfit.owned.includes(id)) {
+  if (!item || item.slot !== sl) {
+    return { ok: false, message: "这件装扮和部位对不上哦。", say: "装扮部位对不上", pet: view(), leveled: false };
+  }
+  if (!s.outfit.owned.includes(id)) {
     return { ok: false, message: "这件装扮还没买哦，先用金币买下再穿。", say: "还没买这件装扮", pet: view(), leveled: false };
   }
-  if (s.outfit.equipped[item.slot] === id) delete s.outfit.equipped[item.slot];
-  else s.outfit.equipped[item.slot] = id;
+  s.outfit.equipped[sl] = id;
   pet.lastTs = Date.now();
-  const wearing = s.outfit.equipped[item.slot] === id;
-  return { ok: true, message: wearing ? `穿上「${item.name}」${item.emoji}` : `脱下「${item.name}」啦`, say: wearing ? `穿上${item.name}啦` : `脱下${item.name}啦`, pet: view(), leveled: false, effect: [item.emoji] };
+  return { ok: true, message: `穿上「${item.name}」${item.emoji}`, say: `穿上${item.name}啦`, pet: view(), leveled: false, effect: [item.emoji] };
 }
 
 /* ---------- 乐观更新预测（前端点击瞬间反馈，服务端结果为准） ----------
@@ -580,8 +592,8 @@ export function optimisticSetReminder(state: State, time: string): ActionResult 
 export function optimisticBuyOutfit(state: State, id: string): ActionResult {
   return applyBuyOutfit(storeFromView(state), id);
 }
-export function optimisticEquipOutfit(state: State, id: string): ActionResult {
-  return applyEquipOutfit(storeFromView(state), id);
+export function optimisticEquipOutfit(state: State, slot: string, id: string): ActionResult {
+  return applyEquipOutfit(storeFromView(state), slot, id);
 }
 export function optimisticPlay(state: State, kind: PlayKey): ActionResult {
   // 生气状态无法从 PetView 精确重建（漏打卡历史不在视图里），直接按服务端文案拒绝。
