@@ -161,7 +161,7 @@ export function App() {
       <a href="#main" className="skip-link">跳到主要内容</a>
       <Snow />
       <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)]/90 backdrop-blur pt-safe">
-        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:px-6 md:gap-6 md:py-3.5">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-2.5 px-4 py-3 sm:px-6 md:flex-nowrap md:gap-6 md:py-3.5">
           {/* 左：logo + 站名 */}
           <button type="button" onClick={() => go("home")} aria-label="回到首页"
             className="flex shrink-0 items-center gap-2.5">
@@ -171,12 +171,12 @@ export function App() {
               <span className="hidden text-[11px] font-bold text-[var(--dim)] min-[420px]:block">zoyare 的个人网站</span>
             </span>
           </button>
-          {/* 中：桌面导航胶囊（手机移到底部栏） */}
-          <nav className="mx-auto hidden items-center gap-1 rounded-full bg-[var(--surface2)] p-1 md:flex" aria-label="主导航">
+          {/* 中：导航胶囊，全部在顶部；手机第二行四等分，桌面居中单行 */}
+          <nav className="order-3 grid w-full grid-cols-4 items-center gap-1 rounded-full bg-[var(--surface2)] p-1 md:order-none md:mx-auto md:flex md:w-auto" aria-label="主导航">
             {NAV.map((n) => (
               <button key={n.key} type="button" onClick={() => go(n.key)}
                 aria-current={page === n.key ? "page" : undefined}
-                className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-extrabold transition-colors lg:px-5 ${
+                className={`min-h-10 whitespace-nowrap rounded-full px-1 py-2 text-center text-[13px] font-extrabold transition-colors sm:text-sm md:min-h-0 md:px-4 lg:px-5 ${
                   page === n.key ? "bg-[var(--red)] text-white" : "text-[var(--dim)] hover:text-[var(--text)]"}`}>
                 {n.label}
               </button>
@@ -197,20 +197,8 @@ export function App() {
         </div>
       </header>
 
-      {/* 手机底部悬浮导航：四等分，中英文都不挤 */}
-      <nav aria-label="主导航"
-        className="fixed inset-x-3 bottom-3 z-30 grid grid-cols-4 gap-1 rounded-full border-[1.5px] border-[var(--border)] bg-[var(--surface)]/95 p-1.5 shadow-[var(--shadow)] backdrop-blur md:hidden">
-        {NAV.map((n) => (
-          <button key={n.key} type="button" onClick={() => go(n.key)}
-            aria-current={page === n.key ? "page" : undefined}
-            className={`flex min-h-11 items-center justify-center rounded-full px-1 text-center text-[13px] font-extrabold leading-tight ${
-              page === n.key ? "bg-[var(--red)] text-white" : "text-[var(--dim)]"}`}>
-            {n.label}
-          </button>
-        ))}
-      </nav>
 
-      <main id="main" tabIndex={-1} className="relative z-[2] mx-auto max-w-5xl px-4 pb-28 outline-none">
+      <main id="main" tabIndex={-1} className="relative z-[2] mx-auto max-w-5xl px-4 pb-16 outline-none">
         {state.isPending && (
           <div className="py-24 text-center">
             <img decoding="async" src={penguinMain.src} alt="" className="mx-auto h-28 w-28 object-contain" />
@@ -233,7 +221,7 @@ export function App() {
         )}
       </main>
 
-      <footer className="relative z-[2] border-t border-[var(--border)] pb-24 pt-6 text-center text-sm font-bold text-[var(--dim)]">
+      <footer className="relative z-[2] border-t border-[var(--border)] pb-10 pt-6 text-center text-sm font-bold text-[var(--dim)]">
         <p><span className="font-display text-base text-[var(--text)]">Hello, Penguin</span> · zoyare 的学习与项目记录</p>
         <p className="mt-1">12 周计划：2026.12.28 — 2027.03.21</p>
       </footer>
