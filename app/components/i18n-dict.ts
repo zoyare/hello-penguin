@@ -686,5 +686,16 @@ export const DICT: Record<string, string> = {
 "统计暂时读不到，稍后再看。": "Stats unavailable right now, check back later.",
 "近 7 天：": "Last 7 days: ",
 "次": "visits",
-"切换语言": "Switch language"
+"切换语言": "Switch language",
+"跳到主要内容": "Skip to main content",
+"RSS 订阅": "RSS feed",
+"清除搜索": "Clear search",
+"找到": "Found",
+"篇": "entries",
+"数据备份": "Data backup",
+"导出数据备份": "Export backup (JSON)",
+"导出日志、错题卡点、打卡记录为 JSON，只有主人能下载。": "Export logs, stuck points and check-ins as JSON. Owner only.",
+"条留言待审核": "messages awaiting review",
+"主人，有": "Hey, ",
+"条留言待审核，去关于我页看看～": " message(s) awaiting review — check the About page~"
 };

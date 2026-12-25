@@ -188,3 +188,12 @@
   .pet-act-feed-fish, .pet-act-feed-noodle, .pet-act-feed-icecream, .pet-act-feed-milk,
   .pet-act-play-pat, .pet-act-play-skate, .pet-act-play-toss, .pet-act-play-spin { animation: none; }
 }
+
+/* 无障碍：键盘焦点可见 + 跳过链接 */
+:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; border-radius: 6px; }
+.skip-link {
+  position: fixed; left: 12px; top: -60px; z-index: 60;
+  background: var(--navy); color: #fff; font-weight: 800;
+  padding: 10px 18px; border-radius: 999px; transition: top .2s;
+}
+.skip-link:focus-visible { top: 12px; }

@@ -158,6 +158,7 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
+      <a href="#main" className="skip-link">跳到主要内容</a>
       <Snow />
       <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)]/90 backdrop-blur pt-safe">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:px-6 md:gap-6 md:py-3.5">
@@ -209,7 +210,7 @@ export function App() {
         ))}
       </nav>
 
-      <main className="relative z-[2] mx-auto max-w-5xl px-4 pb-28">
+      <main id="main" tabIndex={-1} className="relative z-[2] mx-auto max-w-5xl px-4 pb-28 outline-none">
         {state.isPending && (
           <div className="py-24 text-center">
             <img decoding="async" src={penguinMain.src} alt="" className="mx-auto h-28 w-28 object-contain" />
@@ -777,7 +778,8 @@ function StudyLog({ state }: { state: State }) {
           <span className="ml-auto text-sm font-bold text-[var(--dim)]">2026.12.28 — 2027.03.21</span>
         </div>
         <div className="mt-4 pb-1">
-          <div className="flex gap-1 sm:gap-1.5">
+          <div role="img" aria-label={`12 周打卡热力图，已坚持 ${planDaysDone} 天，累计打卡 ${pet.totalCheckins} 天`}
+            className="flex gap-1 sm:gap-1.5">
             {Array.from({ length: 12 }, (_, w) => (
               <div key={w} className="flex min-w-0 flex-1 flex-col gap-1 sm:gap-1.5">
                 {Array.from({ length: 7 }, (_, d) => {
@@ -818,9 +820,24 @@ function StudyLog({ state }: { state: State }) {
             {t}
           </button>
         ))}
-        <input aria-label="搜索学习日志" value={query} onChange={(e) => setQuery(e.target.value)}
-          placeholder="搜索笔记…"
-          className="min-w-[130px] flex-1 rounded-full border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 outline-none focus:border-[var(--red)] sm:max-w-[220px]" />
+        <span className="relative min-w-[150px] flex-1 sm:max-w-[240px]">
+          <input type="search" aria-label="搜索学习日志" value={query} onChange={(e) => setQuery(e.target.value)}
+            placeholder="搜索笔记…"
+            className="w-full rounded-full border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 pr-9 outline-none focus:border-[var(--red)]" />
+          {query && (
+            <button type="button" aria-label="清除搜索" onClick={() => setQuery("")}
+              className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full bg-[var(--surface2)] text-[13px] font-extrabold text-[var(--dim)] active:scale-95">
+              ✕
+            </button>
+          )}
+        </span>
+        <a href="/rss.xml" target="_blank" rel="noreferrer"
+          className="rounded-full border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-sm font-extrabold text-[var(--dim)] active:scale-95">
+          RSS 订阅
+        </a>
+        {(query || tag !== "全部") && (
+          <span role="status" className="text-sm font-bold text-[var(--dim)]">找到 {filtered.length} 篇</span>
+        )}
         <div className="ml-auto flex rounded-full border-[1.5px] border-[var(--border)] bg-[var(--surface)] p-0.5">
           {([["cards", "卡片"], ["timeline", "时间线"]] as const).map(([m, l]) => (
             <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}
@@ -1381,6 +1398,18 @@ function About({ state }: { state: State }) {
       </div>
 
       {state.isOwner && <AnalyticsCard />}
+
+      {state.isOwner && (
+        <div className="card mt-3 flex flex-wrap items-center gap-3 p-5">
+          <div className="min-w-0 flex-1">
+            <h3 className="font-display text-[22px]">数据备份</h3>
+            <p className="text-sm font-bold text-[var(--dim)]">导出日志、错题卡点、打卡记录为 JSON，只有主人能下载。</p>
+          </div>
+          <a href="/api/export" download className="btn-red !px-5 !py-2.5 text-sm active:scale-95">
+            导出数据备份
+          </a>
+        </div>
+      )}
 
       <MessageBoard state={state} />
 

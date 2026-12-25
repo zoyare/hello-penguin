@@ -8,7 +8,10 @@ export const metadata = {
   keywords: ["zoyare", "Python", "AI 应用开发", "FastAPI", "RAG", "Hello Penguin", "个人网站", "学习日志"],
   authors: [{ name: "zoyare", url: "https://github.com/zoyare" }],
   creator: "zoyare",
-  alternates: { canonical: "/" },
+  alternates: {
+    canonical: "/",
+    types: { "application/rss+xml": [{ url: "/rss.xml", title: "Hello, Penguin 学习日志" }] },
+  },
   manifest: "/manifest.webmanifest",
   icons: {
     icon: [{ url: "/icon-192.png", sizes: "192x192", type: "image/png" }],

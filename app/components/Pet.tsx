@@ -136,6 +136,18 @@ export function Pet({ state }: { state: State }) {
     bubbleTimer.current = window.setTimeout(() => setBubble(""), ms);
   }, []);
 
+  // 留言待审核：Pengu 提醒主人（访客看不到待审核，也不会被提醒）
+  const pendingMessages = isOwner
+    ? (state.messages ?? []).filter((m) => m.status === "pending").length
+    : 0;
+  const lastPendingRef = useRef(-1);
+  useEffect(() => {
+    if (pendingMessages > 0 && pendingMessages !== lastPendingRef.current) {
+      say(`主人，有 ${pendingMessages} 条留言待审核，去关于我页看看～`, 5200);
+    }
+    lastPendingRef.current = pendingMessages;
+  }, [pendingMessages, say]);
+
   const addFloat = useCallback((text: string, dx = 0) => {
     const id = Date.now() + Math.random();
     setFloats((f) => [...f, { id, text, dx }]);
@@ -576,7 +588,7 @@ export function Pet({ state }: { state: State }) {
         ? `12 月 28 日开工，完成今天的热身学习任务打卡，领 30 金币 + 1 份食物 · 累计 ${pet.totalCheckins} 天`
         : `完成今天的学习任务打卡，领 30 金币 + 1 份随机食物${pet.streak > 0 ? ` · 已连续 ${pet.streak} 天` : ""}`;
 
-  const showBadge = pet.angry || pet.hunger < 30 || pet.mood < 30 || pet.energy < 25;
+  const showBadge = pet.angry || pet.hunger < 30 || pet.mood < 30 || pet.energy < 25 || pendingMessages > 0;
 
   return (
     <>
@@ -608,7 +620,12 @@ export function Pet({ state }: { state: State }) {
         {pet.angry && !pet.sleeping && (
           <span className="absolute -top-3 right-0 text-xl" aria-hidden>💢</span>
         )}
-        {showBadge && (
+        {pendingMessages > 0 ? (
+          <span aria-label={`${pendingMessages} 条留言待审核`}
+            className="absolute right-0 top-0 z-[6] flex h-6 min-w-6 items-center justify-center rounded-full border-2 border-white bg-[var(--red)] px-1 text-[12px] font-extrabold text-white">
+            {pendingMessages}
+          </span>
+        ) : showBadge && (
           <span className="absolute right-1 top-1 z-[6] h-3.5 w-3.5 rounded-full border-2 border-white bg-[var(--red)]" aria-hidden />
         )}
         <img
