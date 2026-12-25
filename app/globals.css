@@ -1,10 +1,10 @@
 :root{
-  --bg:#f4f7fa; --card:#fff; --ink:#3a4a5a; --muted:#7a8a9a;
-  --ice:#dce9f2; --ice2:#b9d2e4; --red:#e4572e; --line:#e3ebf2;
+  --bg:#edf3f6; --bg2:#e2edf3; --card:#fff; --ink:#223140; --muted:#5f7183; --navy:#2b3a4a; --green:#2e9e6b; --amber:#f59e2c; --radius:22px; --shadow:0 10px 28px rgba(34,49,64,.10); --shadow-sm:0 4px 14px rgba(34,49,64,.08);
+  --ice:#e3f1f8; --ice2:#b9dcee; --red:#df3a35; --line:#d7e4ec;
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink)}
+body{margin:0;font-family:"Noto Sans SC",system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:linear-gradient(180deg,var(--bg),var(--bg2));color:var(--ink);line-height:1.65}
 a{color:inherit;text-decoration:none}
 .wrap{max-width:1000px;margin:0 auto;padding:0 20px 90px}
 nav{position:sticky;top:0;background:rgba(244,247,250,.9);backdrop-filter:blur(8px);z-index:40;border-bottom:1px solid var(--line)}
@@ -59,3 +59,60 @@ footer{text-align:center;color:var(--muted);font-size:13px;margin-top:60px}
 .chat input{flex:1;border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-size:14px;outline:none}
 .note{font-size:12px;color:var(--muted);margin-top:10px;line-height:1.6}
 .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:999px;font-size:14px;z-index:70}
+/* 对齐云端版新增 */
+nav .links a.on{color:var(--red);font-weight:700}
+.sub{color:var(--muted);line-height:1.7}
+.subhead{margin:6px 0 14px}
+.grid3{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
+.dayhead{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.badge{background:var(--ice);border-radius:999px;padding:2px 10px;font-size:12px;white-space:nowrap}
+.badge.ok{background:#e2f0d9;color:#4a7c3a}.badge.miss{background:#fbe3d9;color:var(--red)}
+.card.day p{margin:6px 0}.card.day b{color:var(--ink)}
+.notebox{background:var(--bg);border-radius:12px;padding:10px 12px;white-space:pre-wrap}
+.proj{display:block;transition:transform .15s,box-shadow .15s}
+.proj:hover{transform:translateY(-3px);box-shadow:0 10px 24px rgba(58,74,90,.12)}
+.mile{text-align:center}
+.logtools{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.logtools input{flex:1;min-width:200px;border:1px solid var(--line);border-radius:999px;padding:9px 16px;font-size:14px;outline:none;background:#fff}
+.chip.on{background:var(--red);color:#fff;border-color:var(--red)}
+textarea{width:100%;border:1px solid var(--line);border-radius:14px;padding:12px;font-size:14px;font-family:inherit;margin:12px 0;outline:none;resize:vertical}
+.bar.gold i{background:#f2c14e}
+.exp{font-size:12px;color:var(--muted);font-weight:400}
+/* hero 大企鹅动画 */
+.heroStage{position:relative;width:230px;height:230px;margin:0 auto;background:linear-gradient(180deg,#e8eff5,#f4f7fa);border-radius:28px;display:flex;align-items:center;justify-content:center;overflow:visible}
+.heroPenguin{position:relative;background:none;border:none;cursor:pointer;padding:0;animation:floaty 3.2s ease-in-out infinite;transition:transform .2s}
+.heroPenguin:hover{transform:scale(1.06)}
+.heroPenguin img{width:190px;height:190px;object-fit:contain;pointer-events:none}
+.heroPenguin.jump{animation:jumpSpin .9s ease}
+.eyelid{position:absolute;top:34%;width:16px;height:0;background:#5a5a5a;border-radius:99px;animation:blink 4.4s infinite}
+.eyelid.left{left:38%}.eyelid.right{right:38%}
+.spark{position:absolute;color:#9db8cc;animation:twinkle 1.8s ease-in-out infinite}
+.spark.s1{top:18px;left:22px}.spark.s2{top:30px;right:26px;animation-delay:.5s}
+.spark.s3{bottom:34px;left:16px;animation-delay:.9s}.spark.s4{bottom:22px;right:20px;animation-delay:1.3s;color:var(--red)}
+.confetti{position:absolute;left:50%;top:45%;width:9px;height:9px;border-radius:2px;animation:burst 1s ease-out forwards;pointer-events:none}
+.heroBubble{display:inline-block;background:#fff;border:1px solid var(--line);border-radius:999px;padding:8px 20px;font-weight:700;margin-top:16px;box-shadow:0 4px 14px rgba(58,74,90,.1)}
+.heroTags{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:12px}
+.heroTags span{background:var(--ice);border-radius:999px;padding:4px 14px;font-size:13px;color:var(--ink)}
+@keyframes floaty{0%,100%{transform:translateY(0) rotate(-1.5deg)}50%{transform:translateY(-10px) rotate(1.5deg)}}
+@keyframes jumpSpin{0%{transform:translateY(0) rotate(0)}40%{transform:translateY(-56px) rotate(180deg)}100%{transform:translateY(0) rotate(360deg)}}
+@keyframes blink{0%,92%,100%{height:0}95%{height:5px}}
+@keyframes twinkle{0%,100%{opacity:.25;transform:scale(.8)}50%{opacity:1;transform:scale(1.25)}}
+@keyframes burst{to{transform:translate(var(--x),var(--y)) rotate(var(--r));opacity:0}}
+.footprint{position:fixed;z-index:55;font-size:13px;opacity:.45;pointer-events:none;animation:fadePrint 9s forwards}
+@keyframes fadePrint{to{opacity:0}}
+.pet .zzz{position:absolute;top:-14px;right:-10px;font-size:14px;animation:floaty 2.4s ease-in-out infinite}
+.pet.angry-pet img{animation:stomp .5s ease-in-out infinite}
+@keyframes stomp{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg) translateY(-3px)}}
+@media (prefers-reduced-motion:reduce){.heroPenguin,.spark,.eyelid,.pet.angry-pet img{animation:none}}
+@media (max-width:640px){.hero h1{font-size:30px}nav .links{gap:11px;font-size:13px}.heat{grid-template-columns:repeat(12,1fr)}}
+
+/* 云端版视觉规范对齐：字体/圆角/阴影/按钮 */
+h1,h2,h3,.logo{font-family:"ZCOOL KuaiLe","Baloo 2","Noto Sans SC",sans-serif;letter-spacing:.02em}
+.btn,.chip,.badge,.tag,.heroBubble,.heroTags span{font-family:"Baloo 2","Noto Sans SC",sans-serif}
+.card{border-radius:var(--radius);box-shadow:var(--shadow-sm)}
+.btn{box-shadow:0 8px 20px rgba(223,58,53,.28);font-weight:700}
+.btn.ghost{box-shadow:var(--shadow-sm)}
+.panel{border-radius:24px;box-shadow:var(--shadow)}
+nav{background:rgba(237,243,246,.92)}
+.hero h1{font-weight:400}
+h2{font-weight:400}
