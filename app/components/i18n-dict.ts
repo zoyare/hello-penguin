@@ -722,4 +722,6 @@ export const DICT: Record<string, string> = {
 "墨镜": "Sunglasses",
 "学士帽": "Graduation cap",
 "企鹅皇冠": "Penguin crown",
+"🧱 GitHub 贡献墙": "🧱 GitHub contribution wall",
+"少 → 多 · 数据来自 GitHub 公开贡献日历，服务端缓存 1 小时": "Less → more · GitHub public calendar, cached 1h",
 };

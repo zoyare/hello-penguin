@@ -83,3 +83,18 @@ test("1 换装契约：9 件 id/价格与云端一致，action 参数 item 与 s
   assert.deepEqual(st.outfit,st.pet.outfit);
 });
 console.log(`features4 cumulative: ${passed} passed`);
+
+import { parseContributions } from "../app/lib/github.ts";
+test("4 贡献墙：解析真实日历 HTML 的日期/计数/色阶，坏数据为空不编造", () => {
+  const html = `<td data-date="2026-12-25" id="contribution-day-component-4-52" data-level="3"></td>
+  <tool-tip for="contribution-day-component-4-52">7 contributions on December 25th.</tool-tip>
+  <td data-date="2026-12-24" id="contribution-day-component-3-52" data-level="0"></td>
+  <tool-tip for="contribution-day-component-3-52">No contributions on December 24th.</tool-tip>`;
+  const c = parseContributions(html);
+  assert.deepEqual(c.days.map(d=>[d.date,d.count,d.level]), [["2026-12-24",0,0],["2026-12-25",7,3]]);
+  assert.equal(c.total,7); assert.equal(c.activeDays,1);
+  assert.deepEqual(parseContributions("<html>nope</html>"), {days:[],total:0,activeDays:0});
+  const app=readFileSync(new URL("../app/components/App.tsx",import.meta.url),"utf8");
+  assert.match(app,/GitHub 贡献墙/);
+});
+console.log(`features4 cumulative: ${passed} passed`);

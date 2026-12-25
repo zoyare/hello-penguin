@@ -525,7 +525,8 @@ function Home({ state, go }: { state: State; go: (p: Page) => void }) {
 /* ================= GitHub 动态（功能 3/6） ================= */
 interface GhRepo { name: string; description: string; language: string; stars: number; forks: number; updatedAt: string; url: string }
 interface GhEvent { type: string; repo: string; summary: string; createdAt: string; url: string }
-interface GhData { repos: GhRepo[]; events: GhEvent[]; fetchedAt: string; source: string; stale: boolean }
+interface GhData { repos: GhRepo[]; events: GhEvent[]; fetchedAt: string; source: string; stale: boolean;
+  contributions?: { days: { date: string; count: number; level: number }[]; total: number; activeDays: number } }
 
 function GithubActivity() {
   const q = useQuery({
@@ -558,6 +559,28 @@ function GithubActivity() {
           GitHub 动态暂时拉不到，先看下面的项目卡，或直接去
           <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" className="text-[var(--red)]"> github.com/zoyare ↗</a>
         </p>
+      )}
+      {d?.contributions && d.contributions.days.length > 0 && (
+        <div className="mt-4">
+          <div className="flex flex-wrap items-baseline gap-x-3">
+            <h3 className="font-display text-lg">🧱 GitHub 贡献墙</h3>
+            <span className="text-sm font-bold text-[var(--dim)]">过去一年 {d.contributions.total} 次贡献 · 活跃 {d.contributions.activeDays} 天</span>
+          </div>
+          <div className="mt-2 overflow-x-auto pb-1">
+            <div role="img" aria-label={`GitHub 贡献墙，过去一年 ${d.contributions.total} 次贡献，活跃 ${d.contributions.activeDays} 天`}
+              className="grid w-max grid-flow-col grid-rows-7 gap-[3px]">
+              {Array.from({ length: new Date(`${d.contributions.days[0].date}T00:00:00Z`).getUTCDay() }, (_, i) => (
+                <span key={`pad-${i}`} className="h-[11px] w-[11px]" />
+              ))}
+              {d.contributions.days.map((day) => (
+                <span key={day.date} title={`${day.date} · ${day.count} 次贡献`}
+                  className="h-[11px] w-[11px] rounded-[3px]"
+                  style={{ background: ["var(--surface2)", "#9be9a8", "#40c463", "#30a14e", "#216e39"][day.level] ?? "var(--surface2)" }} />
+              ))}
+            </div>
+          </div>
+          <p className="mt-1 text-[12px] font-bold text-[var(--dim)]">少 → 多 · 数据来自 GitHub 公开贡献日历，服务端缓存 1 小时</p>
+        </div>
       )}
       {d && d.repos.length > 0 && (
         <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
