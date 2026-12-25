@@ -383,6 +383,21 @@ function storeFromView(state: State): Store {
 export function optimisticFeed(state: State, key: FoodKey): ActionResult {
   return applyFeed(storeFromView(state), key);
 }
+export function optimisticSleepToggle(state: State, sleep: boolean): ActionResult {
+  return applySleepToggle(storeFromView(state), sleep);
+}
+export function optimisticCheckin(state: State): ActionResult {
+  return applyCheckin(storeFromView(state));
+}
+export function optimisticFocusComplete(state: State, minutes: number): ActionResult {
+  return applyFocusComplete(storeFromView(state), minutes);
+}
+export function optimisticRenamePet(state: State, name: string): ActionResult {
+  return applyRenamePet(storeFromView(state), name);
+}
+export function optimisticSetReminder(state: State, time: string): ActionResult {
+  return applySetReminder(storeFromView(state), time);
+}
 export function optimisticPlay(state: State, kind: PlayKey): ActionResult {
   // 生气状态无法从 PetView 精确重建（漏打卡历史不在视图里），直接按服务端文案拒绝。
   if (state.pet.angry) {

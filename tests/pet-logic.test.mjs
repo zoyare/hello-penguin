@@ -4,7 +4,8 @@ import assert from "node:assert";
 import { readFileSync } from "node:fs";
 import {
   applyCheckin, applyFeed, applyPlay, classifyChat, localReply, migrateOldStore,
-  optimisticFeed, optimisticPlay, stateFromStore,
+  optimisticCheckin, optimisticFeed, optimisticFocusComplete, optimisticPlay,
+  optimisticRenamePet, optimisticSetReminder, optimisticSleepToggle, stateFromStore,
 } from "../app/lib/pet-core.ts";
 
 function seedStore(petOverrides = {}, storeOverrides = {}) {
@@ -175,6 +176,39 @@ await test("乐观更新：喂食/陪玩预测与服务端规则一致，拒绝�
   assert.match(pet, /overscroll-contain/, "聊天滚动不链到主页面");
   assert.match(pet, /data-chat-scroll/);
   assert.match(pet, /touch-pan-y/);
+  assert.match(pet, /和 Pengu 聊天/, "页签文案为「和 Pengu 聊天」");
+  assert.doesNotMatch(pet, />\s*Pengu 聊天\s*</, "旧页签文案已去掉");
+});
+
+await test("乐观更新：睡觉/打卡/专注/改名/提醒预测与服务端规则一致", async () => {
+  const st = stateFromStore(seedStore({ coins: 22, energy: 40 }), true);
+  const slept = optimisticSleepToggle(st, true);
+  assert.equal(slept.ok, true);
+  assert.equal(slept.pet.sleeping, true, "点击瞬间进入睡觉状态");
+  assert.match(slept.say, /晚安/);
+  const woke = optimisticSleepToggle({ ...st, pet: slept.pet }, false);
+  assert.equal(woke.ok, true);
+  assert.equal(woke.pet.sleeping, false, "叫醒瞬间醒来");
+  assert.equal(optimisticSleepToggle(st, false).ok, false, "醒着叫醒被拒且有文案");
+  const checked = optimisticCheckin(st);
+  assert.equal(checked.ok, true);
+  assert.equal(checked.pet.checkedToday, true);
+  assert.ok(checked.pet.coins >= 52, "打卡金币即时到账预测");
+  assert.equal(optimisticCheckin({ ...st, pet: checked.pet, checkins: [checked.pet.today] }).ok, false, "重复打卡预测拒绝");
+  const focused = optimisticFocusComplete(st, 25);
+  assert.equal(focused.ok, true);
+  assert.ok(focused.pet.exp > st.pet.exp || focused.pet.level > st.pet.level, "专注经验即时预测");
+  assert.equal(optimisticRenamePet(st, "Pengu").pet.name, "Pengu");
+  assert.equal(optimisticSetReminder(st, "08:00").pet.reminder, "08:00");
+  const pet = readFileSync(new URL("../app/components/Pet.tsx", import.meta.url), "utf8");
+  for (const fn of ["optimisticSleepToggle", "optimisticCheckin", "optimisticFocusComplete", "optimisticRenamePet", "optimisticSetReminder"]) {
+    assert.match(pet, new RegExp(`onMutate:[^\\n]*${fn}`), `${fn} 已接 onMutate 即时反馈`);
+  }
+  assert.match(pet, /disabled=\{sleepMut\.isPending\}/, "睡觉按钮 pending 防连点");
+  assert.match(pet, /disabled=\{checkinMut\.isPending\}/, "打卡按钮 pending 防连点");
+  const app = readFileSync(new URL("../app/components/App.tsx", import.meta.url), "utf8");
+  assert.match(app, /乐观删除/, "日志删除即时反馈");
+  assert.match(app, /乐观保存/, "日志保存即时反馈");
 });
 
 await test("本地问答能读学习日志：出生与笔记查询", async () => {

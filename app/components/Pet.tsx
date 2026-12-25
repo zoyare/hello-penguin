@@ -1,7 +1,11 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, optimisticFeed, optimisticPlay, PetApiClientError, type PlayKey, type State } from "./api";
+import {
+  api, optimisticCheckin, optimisticFeed, optimisticFocusComplete, optimisticPlay,
+  optimisticRenamePet, optimisticSetReminder, optimisticSleepToggle,
+  PetApiClientError, type PlayKey, type State,
+} from "./api";
 
 const FIELDS: any = { renamePet: { name: {} }, chat: { text: {} } };
 import { FOODS_UI, PLAYS_UI } from "./content";
@@ -352,7 +356,7 @@ export function Pet({ state }: { state: State }) {
     setNotice(r.message);
     if (r.say) say(r.say, kind === "checkin" ? 4600 : 3000);
     if (!alreadyAnimated) triggerAnim(r.anim, r.effect);
-    if (r.ok && kind === "checkin") { celebrate(true); addFloat("🪙", -30); }
+    if (r.ok && kind === "checkin" && !alreadyAnimated) { celebrate(true); addFloat("🪙", -30); }
     if (r.ok && kind === "feed" && !alreadyAnimated) { addFloat("♥", 0); window.setTimeout(hearts, 350); }
     if (r.ok && kind === "play" && !alreadyAnimated) hearts();
     if (r.leveled) window.setTimeout(() => { say("升级啦！我变得更厉害了", 3400); hearts(); }, 900);
@@ -365,36 +369,46 @@ export function Pet({ state }: { state: State }) {
     } : old);
   }, [say, celebrate, addFloat, hearts, queryClient, triggerAnim]);
 
-  const checkinMut = useMutation({
-    mutationFn: () => api.checkin({}),
-    onSuccess: (r) => handleResult(r, "checkin"),
-    onError: mutationError("打卡失败了，网络好像不太好，再试一次。"),
-  });
   // 乐观更新：点击瞬间动画+数值先行（同一套核心规则预测），
   // 服务端结果覆盖校准；服务端拒绝或网络失败回滚到点击前快照。
   // pending 期间按钮禁用，连点不会重复扣费（服务端 CAS 再兜底）。
+  // 所有写操作（打卡/喂食/陪玩/睡觉/改名/提醒/专注）统一走这里，
+  // 不留零反馈等待；预测被拒也立刻给气泡+提示。
   const optimistic = useCallback(async (
     predict: (s: State) => { ok: boolean; message: string; say: string; leveled: boolean; pet: State["pet"]; effect?: string[]; anim?: string },
-    kind: "feed" | "play",
+    kind: string,
   ) => {
     await queryClient.cancelQueries({ queryKey: ["state"] });
     const snapshot = queryClient.getQueryData<State>(["state"]);
     if (snapshot) {
       const r = predict(snapshot);
+      setNotice(r.message);
+      if (r.say) say(r.say, kind === "checkin" ? 4600 : 3000);
       if (r.ok) {
-        queryClient.setQueryData<State>(["state"], { ...snapshot, pet: r.pet });
-        setNotice(r.message);
-        if (r.say) say(r.say, 3000);
+        queryClient.setQueryData<State>(["state"], {
+          ...snapshot, pet: r.pet,
+          checkins: kind === "checkin" && !snapshot.checkins.includes(r.pet.today)
+            ? [...snapshot.checkins, r.pet.today].sort() : snapshot.checkins,
+        });
         triggerAnim(r.anim, r.effect);
         if (kind === "feed") { addFloat("♥", 0); window.setTimeout(hearts, 350); }
-        else hearts();
+        else if (kind === "play" || kind === "focus") hearts();
+        else if (kind === "checkin") { celebrate(true); addFloat("🪙", -30); }
+        else if (kind === "sleep") addFloat(r.pet.sleeping ? "💤" : "☀️", 0);
+        if (r.leveled) window.setTimeout(() => { say("升级啦！我变得更厉害了", 3400); hearts(); }, 900);
       }
     }
     return { snapshot };
-  }, [queryClient, say, triggerAnim, addFloat, hearts]);
+  }, [queryClient, say, triggerAnim, addFloat, hearts, celebrate]);
   const rollback = useCallback((ctx: { snapshot?: State } | undefined) => {
     if (ctx?.snapshot) queryClient.setQueryData<State>(["state"], ctx.snapshot);
   }, [queryClient]);
+  const checkinMut = useMutation({
+    mutationFn: () => api.checkin({}),
+    onMutate: () => optimistic((s) => optimisticCheckin(s), "checkin"),
+    onSuccess: (r, _v, ctx) => { if (!r.ok) rollback(ctx); handleResult(r, "checkin", true); },
+    onError: (e, _v, ctx) => { rollback(ctx); mutationError("打卡失败了，网络好像不太好，再试一次。")(e); },
+  });
   const feedMut = useMutation({
     mutationFn: (food: "fish" | "noodle" | "icecream" | "milk") => api.feed({ food }),
     onMutate: (food) => optimistic((s) => optimisticFeed(s, food), "feed"),
@@ -415,18 +429,21 @@ export function Pet({ state }: { state: State }) {
   });
   const sleepMut = useMutation({
     mutationFn: (sleep: boolean) => api.sleepToggle({ sleep }),
-    onSuccess: (r) => handleResult(r, "sleep"),
-    onError: mutationError("操作失败了，再试一次。"),
+    onMutate: (sleep) => optimistic((s) => optimisticSleepToggle(s, sleep), "sleep"),
+    onSuccess: (r, _v, ctx) => { if (!r.ok) rollback(ctx); handleResult(r, "sleep", true); },
+    onError: (e, _v, ctx) => { rollback(ctx); mutationError("操作失败了，再试一次。")(e); },
   });
   const renameMut = useMutation({
     mutationFn: (name: string) => api.renamePet({ name }),
-    onSuccess: (r) => handleResult(r, "rename"),
-    onError: mutationError("改名失败了，再试一次。"),
+    onMutate: (name) => optimistic((s) => optimisticRenamePet(s, name), "rename"),
+    onSuccess: (r, _v, ctx) => { if (!r.ok) rollback(ctx); handleResult(r, "rename", true); },
+    onError: (e, _v, ctx) => { rollback(ctx); mutationError("改名失败了，再试一次。")(e); },
   });
   const reminderMut = useMutation({
     mutationFn: (time: string) => api.setReminder({ time }),
-    onSuccess: (r) => handleResult(r, "reminder"),
-    onError: mutationError("提醒设置失败了，再试一次。"),
+    onMutate: (time) => optimistic((s) => optimisticSetReminder(s, time), "reminder"),
+    onSuccess: (r, _v, ctx) => { if (!r.ok) rollback(ctx); handleResult(r, "reminder", true); },
+    onError: (e, _v, ctx) => { rollback(ctx); mutationError("提醒设置失败了，再试一次。")(e); },
   });
 
   /* ---------- focus timer ---------- */
@@ -437,8 +454,9 @@ export function Pet({ state }: { state: State }) {
   const focusTimer = useRef<number>(0);
   const focusMut = useMutation({
     mutationFn: (minutes: number) => api.focusComplete({ minutes }),
-    onSuccess: (r) => { handleResult(r, "focus"); celebrate(true); },
-    onError: () => {},
+    onMutate: (minutes) => optimistic((s) => optimisticFocusComplete(s, minutes), "focus"),
+    onSuccess: (r, _v, ctx) => { if (!r.ok) rollback(ctx); handleResult(r, "focus", true); },
+    onError: (e, _v, ctx) => { rollback(ctx); mutationError("专注记录失败了，再试一次。")(e); },
   });
   const startFocus = useCallback((min?: number) => {
     const m = min ?? focusMin;
@@ -602,7 +620,7 @@ export function Pet({ state }: { state: State }) {
                 <input
                   aria-label="小企鹅的名字"
                   defaultValue={pet.name}
-                  readOnly={!isOwner}
+                  readOnly={!isOwner || renameMut.isPending}
                   title={isOwner ? "点这里可以改名" : "访客不能改名"}
                   key={pet.name}
                   {...FIELDS.renamePet.name}
@@ -633,7 +651,7 @@ export function Pet({ state }: { state: State }) {
             </button>
             <button type="button" role="tab" aria-selected={tab === "chat"} onClick={() => setTab("chat")}
               className={`flex-1 rounded-full py-2 font-extrabold ${tab === "chat" ? "bg-[var(--red)] text-white" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>
-              Pengu 聊天
+              和 Pengu 聊天
             </button>
           </div>
 
@@ -814,7 +832,7 @@ export function Pet({ state }: { state: State }) {
                 <p className="text-[13px] text-[var(--dim)]">每天到这个时间还没打卡，我就冒出来喊你开始学习（页面开着时）。</p>
                 <div className="mt-2 flex items-center gap-2">
                   <label htmlFor="reminderTime" className="text-sm font-extrabold">提醒时间</label>
-                  <input id="reminderTime" type="time" value={pet.reminder} disabled={!isOwner}
+                  <input id="reminderTime" type="time" value={pet.reminder} disabled={!isOwner || reminderMut.isPending}
                     className="rounded-xl border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 font-bold"
                     onChange={(e) => { if (e.target.value) reminderMut.mutate(e.target.value); }} />
                 </div>

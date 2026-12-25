@@ -611,10 +611,26 @@ function StudyLog({ state }: { state: State }) {
     (tag === "全部" || n.tags.includes(tag)) &&
     (!query || `${n.title}${n.body}${n.label}${n.tags.join(" ")}`.toLowerCase().includes(query.toLowerCase())));
 
+  const [logNotice, setLogNotice] = useState("");
   const deleteMut = useMutation({
     mutationFn: (id: number) => api.deleteLog({ id }),
+    // 乐观删除：点击瞬间卡片消失，失败回滚并提示
+    onMutate: async (id) => {
+      await queryClient.cancelQueries({ queryKey: ["state"] });
+      const snapshot = queryClient.getQueryData<State>(["state"]);
+      if (snapshot) {
+        queryClient.setQueryData<State>(["state"], {
+          ...snapshot, logs: snapshot.logs.filter((l) => l.id !== id),
+        });
+        setLogNotice("日志已删除。");
+      }
+      return { snapshot };
+    },
     onSuccess: invalidate,
-    onError: () => {},
+    onError: (_e, _id, ctx) => {
+      if (ctx?.snapshot) queryClient.setQueryData<State>(["state"], ctx.snapshot);
+      setLogNotice("删除失败了，日志已恢复，再试一次。");
+    },
   });
 
   return (
@@ -707,6 +723,9 @@ function StudyLog({ state }: { state: State }) {
         />
       )}
 
+      {logNotice && (
+        <p role="status" className="mt-3 rounded-2xl bg-[var(--ice-soft)] px-3 py-2.5 text-sm font-bold">{logNotice}</p>
+      )}
       <p className="mt-4 font-bold leading-relaxed text-[var(--dim)]">
         下面是<b className="text-[var(--text)]">前两周的计划</b>（12 月 28 日开工，共 14 天）——每天学完，对应卡片就会换成当天的真实笔记，附验收结果。
       </p>
@@ -825,6 +844,7 @@ function LogForm({ initial, today, onDone }: {
   const [tags, setTags] = useState(initial?.tags ?? "");
   const [checkText, setCheckText] = useState(initial?.checkText ?? "");
   const [error, setError] = useState("");
+  const queryClient = useQueryClient();
 
   const saveMut = useMutation({
     mutationFn: async () => {
@@ -832,8 +852,27 @@ function LogForm({ initial, today, onDone }: {
       if (initial) return api.updateLog({ id: initial.id, ...payload });
       return api.addLog(payload);
     },
+    // 乐观保存：点击瞬间列表先更新（新增用临时 id），服务端确认后刷新对账；
+    // 失败回滚列表，表单内容保留不丢。
+    onMutate: async () => {
+      await queryClient.cancelQueries({ queryKey: ["state"] });
+      const snapshot = queryClient.getQueryData<State>(["state"]);
+      if (snapshot) {
+        const row = { date, title: title.trim(), body, tags, checkText };
+        queryClient.setQueryData<State>(["state"], {
+          ...snapshot,
+          logs: initial
+            ? snapshot.logs.map((l) => (l.id === initial.id ? { ...l, ...row } : l))
+            : [...snapshot.logs, { id: -Date.now(), ...row }],
+        });
+      }
+      return { snapshot };
+    },
     onSuccess: onDone,
-    onError: () => setError("保存失败了，再试一次。"),
+    onError: (_e, _v, ctx) => {
+      if (ctx?.snapshot) queryClient.setQueryData<State>(["state"], ctx.snapshot);
+      setError("保存失败了，内容还在表单里，再试一次。");
+    },
   });
 
   const inputCls = "w-full rounded-xl border-[1.5px] border-[var(--border)] bg-[var(--surface2)] px-3 py-2 outline-none focus:border-[var(--red)]";

@@ -2,11 +2,16 @@
 // 读状态公开；写操作需主人 Cookie（PIN 解锁后 90 天记住设备）。
 // 浏览器不再直写 Supabase，也拿不到任何服务端密钥。
 import {
-  FOODS, PLAYS, classifyChat, localReply, optimisticFeed, optimisticPlay,
+  FOODS, PLAYS, classifyChat, localReply, optimisticCheckin, optimisticFeed,
+  optimisticFocusComplete, optimisticPlay, optimisticRenamePet,
+  optimisticSetReminder, optimisticSleepToggle,
   type ActionResult, type ChatRow, type FoodKey, type PlayKey, type State,
 } from "../lib/pet-core";
 
-export { FOODS, PLAYS, optimisticFeed, optimisticPlay };
+export {
+  FOODS, PLAYS, optimisticCheckin, optimisticFeed, optimisticFocusComplete,
+  optimisticPlay, optimisticRenamePet, optimisticSetReminder, optimisticSleepToggle,
+};
 export type { ActionResult, ChatRow, FoodKey, PlayKey, State };
 export type { PetView } from "../lib/pet-core";
 
