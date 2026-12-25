@@ -1,0 +1,755 @@
+"use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { api, type State } from "./api";
+
+const FIELDS: any = { renamePet: { name: {} }, chat: { text: {} } };
+import { FOODS_UI } from "./content";
+import { penguinMain, penguinSmall } from "./penguin-assets";
+
+
+const ROAM_LINES = [
+  "整个页面都是我的冰场～", "想去哪就去哪，不走直线", "今天也要空白重写哦",
+  "12 月 28 日开工，我先热身", "河南队，加油！", "卡住 20 分钟，只求一个提示",
+  "RAG 在第 7 周等我们", "教程当字典，不当电视剧", "点我干嘛，痒痒的",
+  "周日空白重建，雷打不动", "拖我也可以，轻点放下哦", "点我可以喂食、陪玩、聊天哦",
+];
+const ANGRY_LINES = [
+  "哼！学习任务没完成，我生气了", "不打卡就不理你，哼", "我的金币和食物呢？任务呢？",
+  "气呼呼…快去学习打卡哄我", "再不打卡，我就一直跺脚",
+];
+
+interface FloatItem { id: number; text: string; dx: number }
+interface BurstItem { id: number; dx: number; dy: number; rot: number; color: string }
+
+export function Pet({ state }: { state: State }) {
+  const pet = state.pet;
+  const queryClient = useQueryClient();
+  const invalidate = useCallback(
+    () => queryClient.invalidateQueries({ queryKey: ["state"] }), [queryClient]);
+
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [tab, setTab] = useState<"pet" | "chat">("pet");
+  const [foodOpen, setFoodOpen] = useState(false);
+  const [bubble, setBubble] = useState("");
+  const [floats, setFloats] = useState<FloatItem[]>([]);
+  const [bursts, setBursts] = useState<BurstItem[]>([]);
+  const [notice, setNotice] = useState("");
+  const bubbleTimer = useRef<number>(0);
+
+  const say = useCallback((text: string, ms = 3400) => {
+    setBubble(text);
+    window.clearTimeout(bubbleTimer.current);
+    bubbleTimer.current = window.setTimeout(() => setBubble(""), ms);
+  }, []);
+
+  const addFloat = useCallback((text: string, dx = 0) => {
+    const id = Date.now() + Math.random();
+    setFloats((f) => [...f, { id, text, dx }]);
+    window.setTimeout(() => setFloats((f) => f.filter((x) => x.id !== id)), 1350);
+  }, []);
+  const hearts = useCallback(() => {
+    for (let i = 0; i < 4; i++) {
+      window.setTimeout(() => addFloat("♥", Math.round(Math.random() * 56 - 28)), i * 160);
+    }
+  }, [addFloat]);
+  const celebrate = useCallback((big = false) => {
+    const colors = ["var(--red)", "var(--amber)", "var(--navy)", "#f6b3c0", "var(--green)"];
+    const count = big ? 14 : 8;
+    const items: BurstItem[] = Array.from({ length: count }, (_, i) => {
+      const ang = (i / count) * Math.PI * 2 + Math.random() * 0.5;
+      const dist = (big ? 66 : 48) + Math.random() * 44;
+      return {
+        id: Date.now() + i + Math.random(),
+        dx: Math.round(Math.cos(ang) * dist),
+        dy: Math.round(Math.sin(ang) * dist - 24),
+        rot: Math.round(Math.random() * 160 - 80),
+        color: colors[i % colors.length] ?? "#f6b3c0",
+      };
+    });
+    setBursts((b) => [...b, ...items]);
+    window.setTimeout(() => setBursts((b) => b.filter((x) => !items.includes(x))), 850);
+    hearts();
+  }, [hearts]);
+
+  /* ---------- roaming / dragging ---------- */
+  const roamRef = useRef<HTMLDivElement>(null);
+  const pos = useRef({ x: 22, y: 0 });
+  const target = useRef<{ x: number; y: number } | null>(null);
+  const mode = useRef<"idle" | "walk" | "drag" | "parked" | "sit">("idle");
+  const idleUntil = useRef(0);
+  const dragInfo = useRef<{ dx: number; dy: number; moved: boolean; lastX: number; lastY: number; vx: number; vy: number } | null>(null);
+  const suppressClickUntil = useRef(0);
+  const [walking, setWalking] = useState(false);
+  const [facingLeft, setFacingLeft] = useState(false);
+  const reduced = useRef(false);
+  const petRef = useRef(pet);
+  petRef.current = pet;
+  const panelOpenRef = useRef(panelOpen);
+  panelOpenRef.current = panelOpen;
+
+  const SIZE = 92;
+  const bounds = useCallback(() => ({
+    maxX: Math.max(8, window.innerWidth - SIZE - 8),
+    maxY: Math.max(70, window.innerHeight - SIZE - (window.innerWidth <= 860 ? 96 : 16)),
+  }), []);
+
+  const place = useCallback(() => {
+    const el = roamRef.current;
+    if (el) el.style.transform = `translate(${pos.current.x}px, ${pos.current.y}px)`;
+  }, []);
+
+  useEffect(() => {
+    reduced.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const b = bounds();
+    pos.current = { x: 22, y: b.maxY };
+    place();
+    let raf = 0;
+    let last = performance.now();
+    let lastFoot = { ...pos.current };
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const p = petRef.current;
+      if (mode.current === "drag" || reduced.current) return;
+      if (p.sleeping || panelOpenRef.current) { setWalking(false); return; }
+      if (mode.current === "parked") { setWalking(false); return; }
+      if (!target.current) {
+        if (now < idleUntil.current) { setWalking(false); return; }
+        const bb = bounds();
+        // pick a far-ish random spot anywhere in the viewport
+        let best = { x: Math.random() * bb.maxX, y: 70 + Math.random() * (bb.maxY - 70) };
+        let bestScore = -1;
+        for (let i = 0; i < 9; i++) {
+          const c = { x: Math.random() * bb.maxX, y: 70 + Math.random() * (bb.maxY - 70) };
+          const d = Math.hypot(c.x - pos.current.x, c.y - pos.current.y);
+          const score = Math.min(d, 560) + Math.random() * 180;
+          if (score > bestScore) { bestScore = score; best = c; }
+        }
+        target.current = best;
+        mode.current = "walk";
+      }
+      const t = target.current;
+      const dx = t.x - pos.current.x;
+      const dy = t.y - pos.current.y;
+      const dist = Math.hypot(dx, dy);
+      const speed = p.angry ? 55 : 76;
+      if (dist < 6) {
+        target.current = null;
+        mode.current = "idle";
+        idleUntil.current = now + 2200 + Math.random() * 4200;
+        setWalking(false);
+        if (Math.random() < 0.45) {
+          const lines = p.angry ? ANGRY_LINES : ROAM_LINES;
+          say(lines[Math.floor(Math.random() * lines.length)] ?? "", 3000);
+        }
+        return;
+      }
+      // waddle: perpendicular sway while walking
+      const sway = Math.sin(now / 160) * 14 * dt;
+      const nx = dx / dist, ny = dy / dist;
+      pos.current.x += (nx * speed - ny * sway * 4) * dt;
+      pos.current.y += (ny * speed + nx * sway * 4) * dt;
+      const bb = bounds();
+      pos.current.x = Math.max(4, Math.min(bb.maxX, pos.current.x));
+      pos.current.y = Math.max(60, Math.min(bb.maxY, pos.current.y));
+      setFacingLeft(dx < -4);
+      setWalking(true);
+      place();
+      // footprints
+      if (Math.hypot(pos.current.x - lastFoot.x, pos.current.y - lastFoot.y) > 34) {
+        lastFoot = { ...pos.current };
+        const foot = document.createElement("div");
+        foot.className = "pet-foot";
+        foot.style.left = `${pos.current.x + SIZE / 2 - 4 + (Math.random() * 10 - 5)}px`;
+        foot.style.top = `${pos.current.y + SIZE - 8}px`;
+        document.body.appendChild(foot);
+        window.setTimeout(() => foot.remove(), 2450);
+      }
+    };
+    raf = requestAnimationFrame(tick);
+    const onResize = () => {
+      const bb = bounds();
+      pos.current.x = Math.min(pos.current.x, bb.maxX);
+      pos.current.y = Math.min(pos.current.y, bb.maxY);
+      place();
+    };
+    window.addEventListener("resize", onResize);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener("resize", onResize); };
+  }, [bounds, place, say]);
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    const el = roamRef.current;
+    if (!el) return;
+    el.setPointerCapture(e.pointerId);
+    dragInfo.current = {
+      dx: e.clientX - pos.current.x, dy: e.clientY - pos.current.y,
+      moved: false, lastX: e.clientX, lastY: e.clientY, vx: 0, vy: 0,
+    };
+    mode.current = "drag";
+    target.current = null;
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    const d = dragInfo.current;
+    if (!d || mode.current !== "drag") return;
+    if (Math.hypot(e.clientX - d.lastX, e.clientY - d.lastY) > 3) d.moved = true;
+    d.vx = e.clientX - d.lastX; d.vy = e.clientY - d.lastY;
+    d.lastX = e.clientX; d.lastY = e.clientY;
+    const bb = bounds();
+    pos.current.x = Math.max(4, Math.min(bb.maxX, e.clientX - d.dx));
+    pos.current.y = Math.max(60, Math.min(bb.maxY, e.clientY - d.dy));
+    place();
+  };
+  const onPointerUp = () => {
+    const d = dragInfo.current;
+    dragInfo.current = null;
+    if (d?.moved) {
+      suppressClickUntil.current = Date.now() + 250;
+      // fling: slide a bit in the throw direction, then stay
+      const bb = bounds();
+      pos.current.x = Math.max(4, Math.min(bb.maxX, pos.current.x + d.vx * 6));
+      pos.current.y = Math.max(60, Math.min(bb.maxY, pos.current.y + d.vy * 6));
+      const el = roamRef.current;
+      if (el) {
+        el.style.transition = "transform .45s cubic-bezier(.2,.8,.3,1)";
+        place();
+        window.setTimeout(() => { el.style.transition = ""; }, 480);
+      }
+      mode.current = "idle";
+      idleUntil.current = performance.now() + 6000;
+      say("哇——滑冰一样！我就待在这儿啦", 2600);
+    } else {
+      mode.current = "idle";
+    }
+  };
+  const onPetClick = () => {
+    if (Date.now() < suppressClickUntil.current) return;
+    if (pet.sleeping && !panelOpen) {
+      say("Zzz…我还在睡觉，点面板里的「叫醒」喊我", 3000);
+    }
+    setPanelOpen((o) => !o);
+  };
+  const onDoubleClick = () => {
+    const bb = bounds();
+    if (mode.current === "parked") {
+      mode.current = "idle";
+      idleUntil.current = 0;
+      say("休息好啦，继续散步！", 2600);
+    } else {
+      pos.current = { x: bb.maxX, y: bb.maxY };
+      const el = roamRef.current;
+      if (el) {
+        el.style.transition = "transform .6s cubic-bezier(.2,.8,.3,1)";
+        place();
+        window.setTimeout(() => { el.style.transition = ""; }, 640);
+      }
+      mode.current = "parked";
+      target.current = null;
+      say("我回右下角休息，双击我继续散步", 3200);
+    }
+  };
+
+  /* ---------- actions ---------- */
+  const handleResult = useCallback((r: { ok: boolean; message: string; say: string; leveled: boolean }, kind: string) => {
+    setNotice(r.message);
+    if (r.say) say(r.say, kind === "checkin" ? 4600 : 3000);
+    if (r.ok && kind === "checkin") { celebrate(true); addFloat("🪙", -30); }
+    if (r.ok && kind === "feed") { addFloat("♥", 0); window.setTimeout(hearts, 350); }
+    if (r.ok && kind === "play") { addFloat("⚽", 26); hearts(); }
+    if (r.leveled) window.setTimeout(() => { say("升级啦！我变得更厉害了", 3400); hearts(); }, 900);
+    invalidate();
+  }, [say, celebrate, addFloat, hearts, invalidate]);
+
+  const checkinMut = useMutation({
+    mutationFn: () => api.checkin({}),
+    onSuccess: (r) => handleResult(r, "checkin"),
+    onError: () => setNotice("打卡失败了，网络好像不太好，再试一次。"),
+  });
+  const feedMut = useMutation({
+    mutationFn: (food: "fish" | "noodle" | "icecream" | "milk") => api.feed({ food }),
+    onSuccess: (r) => handleResult(r, "feed"),
+    onError: () => setNotice("喂食失败了，再试一次。"),
+  });
+  const playMut = useMutation({
+    mutationFn: () => api.play({}),
+    onSuccess: (r) => handleResult(r, "play"),
+    onError: () => setNotice("陪玩失败了，再试一次。"),
+  });
+  const sleepMut = useMutation({
+    mutationFn: (sleep: boolean) => api.sleepToggle({ sleep }),
+    onSuccess: (r) => handleResult(r, "sleep"),
+    onError: () => setNotice("操作失败了，再试一次。"),
+  });
+  const renameMut = useMutation({
+    mutationFn: (name: string) => api.renamePet({ name }),
+    onSuccess: (r) => handleResult(r, "rename"),
+    onError: () => setNotice("改名失败了，再试一次。"),
+  });
+  const reminderMut = useMutation({
+    mutationFn: (time: string) => api.setReminder({ time }),
+    onSuccess: (r) => handleResult(r, "reminder"),
+    onError: () => setNotice("提醒设置失败了，再试一次。"),
+  });
+
+  /* ---------- focus timer ---------- */
+  const [focusMin, setFocusMin] = useState(25);
+  const [focusLeft, setFocusLeft] = useState(25 * 60000);
+  const [focusRunning, setFocusRunning] = useState(false);
+  const focusEnd = useRef(0);
+  const focusTimer = useRef<number>(0);
+  const focusMut = useMutation({
+    mutationFn: (minutes: number) => api.focusComplete({ minutes }),
+    onSuccess: (r) => { handleResult(r, "focus"); celebrate(true); },
+    onError: () => {},
+  });
+  const startFocus = useCallback((min?: number) => {
+    const m = min ?? focusMin;
+    if (min) { setFocusMin(min); setFocusLeft(min * 60000); }
+    const left = min ? min * 60000 : focusLeft;
+    focusEnd.current = Date.now() + left;
+    setFocusRunning(true);
+    window.clearInterval(focusTimer.current);
+    focusTimer.current = window.setInterval(() => {
+      const remain = focusEnd.current - Date.now();
+      if (remain <= 0) {
+        window.clearInterval(focusTimer.current);
+        setFocusRunning(false);
+        setFocusLeft(m * 60000);
+        focusMut.mutate(m);
+      } else {
+        setFocusLeft(remain);
+      }
+    }, 250);
+    say(m <= 5 ? `休息 ${m} 分钟，我陪你放空` : `开始专注 ${m} 分钟，我安静陪你`, 3200);
+  }, [focusMin, focusLeft, say, focusMut]);
+  const pauseFocus = () => {
+    window.clearInterval(focusTimer.current);
+    setFocusRunning(false);
+    say("暂停一下，回来点继续", 2200);
+  };
+  const fmtClock = (ms: number) => {
+    const s = Math.max(0, Math.ceil(ms / 1000));
+    return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  };
+
+  /* ---------- greeting + reminder nag ---------- */
+  const greeted = useRef(false);
+  useEffect(() => {
+    if (greeted.current) return;
+    greeted.current = true;
+    const t = window.setTimeout(() => {
+      if (pet.angry && !pet.sleeping) {
+        say(pet.angryDays > 0
+          ? `哼！${pet.angryDays} 天没完成学习任务，我生气了。完成今天任务打卡哄我`
+          : "哼！今天的任务还没完成，我生气了。快学习打卡哄我", 5600);
+      } else if (pet.sleeping) say("Zzz…我还在睡觉，点我可以叫醒", 3600);
+      else if (pet.hunger < 30) say("肚子咕咕叫了…点我喂点吃的吧", 4200);
+      else if (pet.energy < 25) say("好困…点我让我睡觉恢复精力", 4200);
+      else if (pet.mood < 30) say("有点闷，点我陪我玩一会儿嘛", 4200);
+      else if (!pet.checkedToday && pet.planDayIndex < 0)
+        say(`还有 ${-pet.planDayIndex} 天开工。点我可以喂食、聊天、提前打卡哦`, 4600);
+      else if (!pet.checkedToday)
+        say("zoyare，今天的任务开始了吗？学完记得打卡领金币和食物喂我", 4800);
+      else say("今天已经打卡啦，金币和食物都领到了，状态满满！", 4200);
+    }, 900);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const check = () => {
+      const p = petRef.current;
+      if (p.checkedToday || panelOpenRef.current) return;
+      const [rh = 9, rm = 30] = p.reminder.split(":").map(Number);
+      const now = new Date();
+      const due = now.getHours() * 60 + now.getMinutes() >= rh * 60 + rm;
+      const key = `penguin-reminded-${p.today}`;
+      if (due && !localStorage.getItem(key)) {
+        localStorage.setItem(key, "1");
+        say(p.angry
+          ? "我生气了！今天任务还没完成，快开始学习，打卡领金币和食物哄我"
+          : "学习时间到！学完打卡领金币和食物，我陪你专注一会儿吧", 5600);
+        celebrate(false);
+        api.markReminded({}).catch(() => {});
+      }
+    };
+    const id = window.setInterval(check, 30000);
+    check();
+    return () => window.clearInterval(id);
+  }, [say, celebrate]);
+
+  const statusText = pet.angry && pet.sleeping ? "气呼呼地睡着了…打卡才能哄好"
+    : pet.angry ? (pet.angryDays > 0 ? `生气了！${pet.angryDays} 天没完成学习任务，哼` : "生气了！今天的任务还没完成，哼")
+    : pet.sleeping ? "睡得正香，精力恢复中…"
+    : pet.hunger < 25 ? "肚子咕咕叫，想吃东西"
+    : pet.energy < 25 ? "困得睁不开眼，想睡觉"
+    : pet.mood < 25 ? "有点闷闷不乐，想被陪玩"
+    : pet.hunger > 70 && pet.mood > 70 && pet.energy > 70 ? "元气满满，心情超好"
+    : "状态不错，陪你学习";
+
+  const invText = FOODS_UI.filter((f) => pet.inventory[f.key] > 0)
+    .map((f) => `${f.name} ×${pet.inventory[f.key]}`).join(" · ")
+    || "背包空空，完成今天任务打卡领食物";
+
+  const checkinLine = pet.checkedToday
+    ? `今天已打卡 ✓ 奖励已领 · 累计 ${pet.totalCheckins} 天${pet.streak > 1 ? ` · 连续 ${pet.streak} 天` : ""}，明天完成任务再领`
+    : pet.angry
+      ? "我生气了！完成今天的学习任务打卡，领 30 金币 + 1 份食物，还能把我哄好"
+      : pet.planDayIndex < 0
+        ? `12 月 28 日开工，完成今天的热身学习任务打卡，领 30 金币 + 1 份食物 · 累计 ${pet.totalCheckins} 天`
+        : `完成今天的学习任务打卡，领 30 金币 + 1 份随机食物${pet.streak > 0 ? ` · 已连续 ${pet.streak} 天` : ""}`;
+
+  const showBadge = pet.angry || pet.hunger < 30 || pet.mood < 30 || pet.energy < 25;
+
+  return (
+    <>
+      {/* roaming penguin */}
+      <div
+        ref={roamRef}
+        role="button"
+        aria-label={`小企鹅${pet.name}，点开宠物面板，可以拖动`}
+        tabIndex={0}
+        className={`fixed left-0 top-0 z-40 select-none touch-none cursor-grab active:cursor-grabbing ${
+          pet.angry ? "pet-angry" : pet.sleeping ? "pet-sleeping" : walking ? "pet-walking" : "pet-idle"}`}
+        style={{ width: SIZE, height: SIZE }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onClick={onPetClick}
+        onDoubleClick={onDoubleClick}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setPanelOpen((o) => !o); } }}
+      >
+        {bubble && (
+          <div className="absolute bottom-full left-1/2 mb-1 w-max max-w-[220px] -translate-x-1/2 rounded-2xl rounded-bl-sm border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[13px] font-bold leading-snug shadow-[var(--shadow)]">
+            {bubble}
+          </div>
+        )}
+        {pet.sleeping && (
+          <span className="absolute -top-2 right-0 font-round text-lg font-bold text-[var(--dim)]"
+            style={{ animation: "pg-zzz 2.2s ease-in-out infinite" }}>Z z z</span>
+        )}
+        {pet.angry && !pet.sleeping && (
+          <span className="absolute -top-3 right-0 text-xl" aria-hidden>💢</span>
+        )}
+        {showBadge && (
+          <span className="absolute right-1 top-1 z-[6] h-3.5 w-3.5 rounded-full border-2 border-white bg-[var(--red)]" aria-hidden />
+        )}
+        <img
+          src={penguinMain.src}
+          alt=""
+          draggable={false}
+          className="pet-img pointer-events-none h-full w-full object-contain drop-shadow-[0_8px_10px_rgba(34,49,64,.25)]"
+          style={{ transform: facingLeft ? "scaleX(-1)" : undefined }}
+        />
+        {floats.map((f) => (
+          <span key={f.id} className="pet-float" style={{ marginLeft: f.dx }}>{f.text}</span>
+        ))}
+        {bursts.map((b) => (
+          <span key={b.id} className="pet-burst"
+            style={{ background: b.color, ["--dx" as string]: `${b.dx}px`, ["--dy" as string]: `${b.dy}px`, ["--rot" as string]: `${b.rot}deg` }} />
+        ))}
+      </div>
+
+      {/* pet panel */}
+      {panelOpen && (
+        <div
+          className="fixed inset-x-3 bottom-3 z-50 mx-auto flex max-h-[82dvh] w-auto max-w-[400px] flex-col overflow-hidden rounded-[26px] border-[1.5px] border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow)] sm:inset-x-auto sm:right-4 sm:bottom-4 sm:w-[400px]"
+          role="dialog" aria-label="小企鹅宠物面板"
+        >
+          <div className="flex items-center gap-3 border-b border-[var(--border)] bg-[var(--surface2)] px-4 py-3">
+            <img src={penguinSmall.src} alt="" className="h-12 w-12 object-contain" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <input
+                  aria-label="小企鹅的名字"
+                  defaultValue={pet.name}
+                  key={pet.name}
+                  {...FIELDS.renamePet.name}
+                  className="w-28 rounded-lg bg-transparent px-1 font-display text-xl text-[var(--text)] outline-none focus:bg-[var(--surface)]"
+                  onBlur={(e) => {
+                    const v = e.target.value.trim();
+                    if (v && v !== pet.name) renameMut.mutate(v);
+                    else e.target.value = pet.name;
+                  }}
+                  onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+                />
+                <span className="chip" style={{ background: "var(--amber-soft)" }}>Lv.{pet.level}</span>
+              </div>
+              <p className="truncate text-[13px] font-bold text-[var(--dim)]">{statusText}</p>
+              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--border)]">
+                <div className="h-full rounded-full bg-[var(--amber)] transition-all"
+                  style={{ width: `${Math.min(100, (pet.exp / pet.expNeed) * 100)}%` }} />
+              </div>
+            </div>
+            <button type="button" aria-label="关闭宠物面板" onClick={() => setPanelOpen(false)}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] text-lg font-bold text-[var(--dim)]">×</button>
+          </div>
+
+          <div className="flex gap-2 px-4 pt-3" role="tablist" aria-label="宠物面板页签">
+            <button type="button" role="tab" aria-selected={tab === "pet"} onClick={() => setTab("pet")}
+              className={`flex-1 rounded-full py-2 font-extrabold ${tab === "pet" ? "bg-[var(--red)] text-white" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>
+              养宠物
+            </button>
+            <button type="button" role="tab" aria-selected={tab === "chat"} onClick={() => setTab("chat")}
+              className={`flex-1 rounded-full py-2 font-extrabold ${tab === "chat" ? "bg-[var(--red)] text-white" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>
+              AI 助手聊天
+            </button>
+          </div>
+
+          {tab === "pet" ? (
+            <div className="overflow-y-auto px-4 pb-4 pt-3">
+              {pet.angry && (
+                <div className="mb-3 rounded-2xl bg-[var(--red-soft)] px-3 py-2.5 text-sm font-bold leading-relaxed">
+                  <b>💢 生气了！</b>
+                  {pet.angryDays > 0
+                    ? `已经 ${pet.angryDays} 天没完成学习任务了，我的心情很差，也不想陪玩。`
+                    : "都晚上 9 点了，今天的学习任务还没完成！"}
+                  完成今天的任务点「学习打卡」，领到金币和食物，我就消气。
+                </div>
+              )}
+              <div className="flex items-center gap-2 rounded-2xl bg-[var(--amber-soft)] px-3 py-2.5">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--amber)] font-display text-sm text-white">金</span>
+                <b className="font-round text-xl">{pet.coins}</b><span className="font-bold">金币</span>
+                {pet.streak > 0 && <span className="ml-auto text-[13px] font-extrabold text-[var(--red)]">连续打卡 {pet.streak} 天</span>}
+              </div>
+              <p className="mt-2 text-[13px] font-bold text-[var(--dim)]">背包：{invText}</p>
+              <p className="mt-1 text-[12px] leading-relaxed text-[var(--dim)]">
+                金币和食物只能靠每天完成学习任务打卡获得，没完成任务就没有、也喂不了（打卡领 30 金币 + 1 份随机食物，喂食先吃背包、没有再花金币买）。12 月 28 日开工后，哪天没打卡小企鹅就会生气，补上打卡才能哄好。
+              </p>
+
+              <div className="mt-3 space-y-2">
+                {([["饱腹", pet.hunger, "var(--amber)"], ["心情", pet.mood, "var(--pink)"], ["精力", pet.energy, "var(--green)"]] as const).map(
+                  ([label, value, color]) => (
+                    <div key={label} className="flex items-center gap-2 text-sm font-bold">
+                      <span className="w-10">{label}</span>
+                      <div className="h-3 flex-1 overflow-hidden rounded-full bg-[var(--surface2)]">
+                        <div className="h-full rounded-full transition-all"
+                          style={{ width: `${value}%`, background: value < 30 ? "var(--red)" : color }} />
+                      </div>
+                      <span className="w-8 text-right font-round">{value}</span>
+                    </div>
+                  ))}
+              </div>
+
+              <div className="mt-4 grid grid-cols-4 gap-2">
+                <button type="button" aria-expanded={foodOpen} disabled={pet.sleeping}
+                  onClick={() => setFoodOpen((o) => !o)}
+                  className={`rounded-2xl py-2.5 font-extrabold disabled:opacity-40 ${foodOpen ? "bg-[var(--red)] text-white" : "bg-[var(--surface2)]"}`}>
+                  喂食
+                </button>
+                <button type="button" disabled={pet.sleeping || playMut.isPending}
+                  onClick={() => playMut.mutate()}
+                  className="rounded-2xl bg-[var(--surface2)] py-2.5 font-extrabold disabled:opacity-40">
+                  陪玩
+                </button>
+                <button type="button" disabled={sleepMut.isPending}
+                  onClick={() => sleepMut.mutate(!pet.sleeping)}
+                  className={`rounded-2xl py-2.5 font-extrabold ${pet.sleeping ? "bg-[var(--navy)] text-white" : "bg-[var(--surface2)]"}`}>
+                  {pet.sleeping ? "叫醒" : "睡觉"}
+                </button>
+                <button type="button" disabled={checkinMut.isPending}
+                  onClick={() => checkinMut.mutate()}
+                  className={`rounded-2xl py-2.5 font-extrabold ${pet.checkedToday ? "bg-[var(--green)] text-white" : "bg-[var(--red)] text-white"}`}>
+                  {pet.checkedToday ? "已打卡 ✓" : "学习打卡"}
+                </button>
+              </div>
+
+              {foodOpen && (
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  {FOODS_UI.map((f) => {
+                    const have = pet.inventory[f.key];
+                    const cant = have === 0 && pet.coins < f.price;
+                    return (
+                      <button key={f.key} type="button" disabled={feedMut.isPending}
+                        aria-label={`喂${f.name}`}
+                        onClick={() => feedMut.mutate(f.key)}
+                        className={`rounded-2xl border-[1.5px] px-3 py-2.5 text-left ${cant ? "border-[var(--border)] opacity-55" : "border-[var(--border)] bg-[var(--surface2)]"}`}>
+                        <span className="font-extrabold">{f.emoji} {f.name}</span>
+                        {have > 0 && <span className="chip ml-1.5" style={{ background: "var(--green-soft)" }}>背包 ×{have}</span>}
+                        <small className="block text-[12px] font-bold text-[var(--dim)]">
+                          {f.desc} · {have > 0 ? "吃背包里的" : `${f.price} 金币`}
+                        </small>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {!state.isOwner && (
+                <p className="mt-3 rounded-2xl bg-[var(--amber-soft)] px-3 py-2.5 text-center text-[13px] font-extrabold">
+                  访客模式：这是 zoyare 的小企鹅，只能看它散步，喂食和打卡要主人来哦
+                </p>
+              )}
+              <p className="mt-3 text-center text-[13px] font-bold text-[var(--dim)]">{checkinLine}</p>
+              {notice && (
+                <p role="status" className="mt-2 rounded-2xl bg-[var(--ice-soft)] px-3 py-2.5 text-sm font-bold leading-relaxed">
+                  {notice}
+                </p>
+              )}
+
+              <div className="mt-4 rounded-2xl bg-[var(--surface2)] px-3 py-3">
+                <h3 className="flex items-baseline justify-between font-extrabold">
+                  陪学专注
+                  <span className="font-round text-2xl">{fmtClock(focusLeft)}</span>
+                </h3>
+                <p className="text-[13px] text-[var(--dim)]">开始后我会安安静静陪你，时间到喊你休息。</p>
+                <div className="mt-2 flex items-center gap-2">
+                  {[25, 45, 5].map((m) => (
+                    <button key={m} type="button" aria-pressed={focusMin === m}
+                      aria-label={m <= 5 ? `休息 ${m} 分` : `专注 ${m} 分`}
+                      onClick={() => { pauseFocus(); setFocusMin(m); setFocusLeft(m * 60000); }}
+                      className={`rounded-full px-3 py-1.5 text-sm font-extrabold ${focusMin === m ? "bg-[var(--navy)] text-white" : "bg-[var(--surface)] text-[var(--dim)]"}`}>
+                      {m <= 5 ? `休息 ${m} 分` : `专注 ${m} 分`}
+                    </button>
+                  ))}
+                  <button type="button"
+                    onClick={() => (focusRunning ? pauseFocus() : startFocus())}
+                    className={`ml-auto rounded-full px-5 py-2 font-extrabold text-white ${focusRunning ? "bg-[var(--amber)]" : "bg-[var(--red)]"}`}>
+                    {focusRunning ? "暂停" : focusLeft < focusMin * 60000 ? "继续" : "开始"}
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-3 rounded-2xl bg-[var(--surface2)] px-3 py-3">
+                <h3 className="font-extrabold">学习提醒</h3>
+                <p className="text-[13px] text-[var(--dim)]">每天到这个时间还没打卡，我就冒出来喊你开始学习（页面开着时）。</p>
+                <div className="mt-2 flex items-center gap-2">
+                  <label htmlFor="reminderTime" className="text-sm font-extrabold">提醒时间</label>
+                  <input id="reminderTime" type="time" value={pet.reminder}
+                    className="rounded-xl border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 font-bold"
+                    onChange={(e) => { if (e.target.value) reminderMut.mutate(e.target.value); }} />
+                </div>
+              </div>
+            </div>
+          ) : (
+            <ChatPane
+              state={state}
+              say={say}
+              onDirective={(d) => {
+                if (d.type === "focus") { setTab("pet"); startFocus(d.minutes); }
+                if (d.type === "openFood") { setTab("pet"); setFoodOpen(true); }
+              }}
+              onCelebrate={() => celebrate(true)}
+            />
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+function ChatPane({ state, say, onDirective, onCelebrate }: {
+  state: State;
+  say: (t: string, ms?: number) => void;
+  onDirective: (d: { type: string; minutes: number }) => void;
+  onCelebrate: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [input, setInput] = useState("");
+  const [pending, setPending] = useState<string[]>([]);
+  const [typing, setTyping] = useState(false);
+  const [error, setError] = useState("");
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const greeted = useRef(false);
+
+  const messages = state.chat;
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages.length, pending.length, typing]);
+
+  const chatMut = useMutation({
+    mutationFn: (text: string) => api.chat({ text }),
+    onSuccess: (r) => {
+      setTyping(false);
+      setPending([]);
+      if (r.say) say(r.say, 3600);
+      if (/打卡成功|热身打卡|消气啦/.test(r.reply)) onCelebrate();
+      queryClient.invalidateQueries({ queryKey: ["state"] });
+      if (r.directive.type !== "none") onDirective(r.directive);
+    },
+    onError: () => {
+      setTyping(false);
+      setPending([]);
+      setError("消息没发出去，网络好像不太好，再试一次。");
+    },
+  });
+
+  const send = (text: string) => {
+    const t = text.trim();
+    if (!t || typing) return;
+    setError("");
+    setPending([t]);
+    setTyping(true);
+    setInput("");
+    chatMut.mutate(t);
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col px-4 pb-4 pt-3">
+      <div ref={scrollRef} className="min-h-[240px] flex-1 space-y-2.5 overflow-y-auto pr-1">
+        {messages.length === 0 && !greeted.current && (
+          <div className="flex items-start gap-2">
+            <img src={penguinSmall.src} alt="" className="h-8 w-8 shrink-0 object-contain" />
+            <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-tl-sm bg-[var(--surface2)] px-3 py-2 text-sm leading-relaxed">
+              {`你好呀 zoyare，我是${state.pet.name}，你的 AI 小助手。\n我能告诉你今天学什么、提醒你学习、陪你专注计时，也能陪聊、讲笑话、解答学习问题。试试下面的快捷问题，或者直接打字问我。`}
+            </div>
+          </div>
+        )}
+        {messages.map((m) => (
+          <div key={m.id} className={`flex items-start gap-2 ${m.role === "me" ? "flex-row-reverse" : ""}`}>
+            {m.role === "pet" && <img src={penguinSmall.src} alt="" className="h-8 w-8 shrink-0 object-contain" />}
+            <div className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm leading-relaxed ${
+              m.role === "me"
+                ? "rounded-tr-sm bg-[var(--red)] text-white"
+                : "rounded-tl-sm bg-[var(--surface2)]"}`}>
+              {m.text}
+            </div>
+          </div>
+        ))}
+        {pending.map((t, i) => (
+          <div key={i} className="flex flex-row-reverse items-start gap-2">
+            <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-tr-sm bg-[var(--red)] px-3 py-2 text-sm leading-relaxed text-white">
+              {t}
+            </div>
+          </div>
+        ))}
+        {typing && (
+          <div className="flex items-start gap-2">
+            <img src={penguinSmall.src} alt="" className="h-8 w-8 shrink-0 object-contain" />
+            <div className="rounded-2xl rounded-tl-sm bg-[var(--surface2)] px-3 py-2.5" aria-label="小企鹅正在思考">
+              <span className="typing-dot" /><span className="typing-dot" /><span className="typing-dot" />
+            </div>
+          </div>
+        )}
+      </div>
+      {error && <p role="alert" className="mt-2 text-sm font-bold text-[var(--red)]">{error}</p>}
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        {["今天学什么？", "讲个笑话", "我学完了，打卡", "陪我专注", "你能做什么？"].map((q) => (
+          <button key={q} type="button" onClick={() => send(q)} disabled={typing}
+            className="rounded-full bg-[var(--ice-soft)] px-3 py-1.5 text-[13px] font-extrabold text-[var(--navy)] disabled:opacity-50">
+            {q}
+          </button>
+        ))}
+      </div>
+      <form
+        className="mt-2.5 flex gap-2"
+        onSubmit={(e) => { e.preventDefault(); send(input); }}
+      >
+        <input
+          aria-label="给小企鹅发消息"
+          value={input}
+          {...FIELDS.chat.text}
+          onChange={(e) => setInput(e.target.value)}
+          placeholder="问问小企鹅…"
+          className="min-w-0 flex-1 rounded-full border-[1.5px] border-[var(--border)] bg-[var(--surface2)] px-4 py-2.5 outline-none focus:border-[var(--red)]"
+        />
+        <button type="submit" disabled={typing || !input.trim()}
+          className="shrink-0 rounded-full bg-[var(--red)] px-5 font-extrabold text-white disabled:opacity-50">
+          发送
+        </button>
+      </form>
+    </div>
+  );
+}
