@@ -36,7 +36,7 @@ assert.match(app, /hp-theme/);
 assert.match(app, /企鹅夜空/);
 
 // 项目详情：真实项目与链接
-for (const id of ["hello-penguin", "dsh-chinese", "food-locator"]) assert.ok(app.includes(id), id);
+for (const id of ["hello-penguin", "ai-task", "rag"]) assert.ok(app.includes(id), id);
 assert.match(app, /https:\/\/github\.com\/zoyare\/hello-penguin/);
 assert.match(app, /查看详情/);
 assert.match(app, /返回项目列表/);

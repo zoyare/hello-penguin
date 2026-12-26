@@ -39,8 +39,6 @@ export const STATIC_GITHUB: GithubActivity = {
   user: GITHUB_USER,
   repos: [
     { name: "hello-penguin", description: "Hello, Penguin 个人网站：学习日志、宠物 Pengu 与项目记录", language: "TypeScript", stars: 0, forks: 0, updatedAt: "", url: "https://github.com/zoyare/hello-penguin", isFork: false },
-    { name: "dsh-chinese", description: "GitHub 开源项目（含自动化 CI/CD）", language: "", stars: 0, forks: 0, updatedAt: "", url: "https://github.com/zoyare/dsh-chinese", isFork: false },
-    { name: "food-locator", description: "食品定位应用（部署在 Vercel）", language: "", stars: 0, forks: 0, updatedAt: "", url: "https://github.com/zoyare/food-locator", isFork: false },
   ],
   events: [],
   contributions: { days: [], total: 0, activeDays: 0 },
@@ -215,3 +213,4 @@ export function githubSummaryText(data: GithubActivity): string {
   lines.push("项目页有完整的仓库卡片和动态时间线哦。");
   return lines.join("\n");
 }
+
