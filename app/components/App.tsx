@@ -1800,103 +1800,6 @@ function HenanMatches({ today }: { today: string }) {
   );
 }
 
-interface HenanPlayer { id: string; name: string; altName: string; position: string; number: string; nationality: string; born: string; height: string; weight: string; thumb: string; appearances?: number | null; goals?: number | null; assists?: number | null; saves?: number | null }
-function PlayerCards({ state }: { state: State }) {
-  const queryClient = useQueryClient();
-  const [filter, setFilter] = useState("全部");
-  const [notice, setNotice] = useState("");
-  const q = useQuery({
-    queryKey: ["henan-players"],
-    queryFn: async (): Promise<HenanPlayer[]> => {
-      const res = await fetch("/api/henan");
-      const data = await res.json();
-      if (!res.ok || !data?.ok) throw new Error("players fetch failed");
-      return (data.data.players ?? []) as HenanPlayer[];
-    },
-    staleTime: 6 * 60 * 60 * 1000, retry: 1,
-  });
-  const favMut = useMutation({
-    mutationFn: (id: string) => api.toggleFavoritePlayer({ id }),
-    onSuccess: (r) => { setNotice(r.message); queryClient.invalidateQueries({ queryKey: ["state"] }); },
-    onError: () => setNotice("收藏失败，主人解锁后再试。"),
-  });
-  const players = q.data ?? [];
-  const positions = ["全部", ...Array.from(new Set(players.map((x) => x.position).filter(Boolean)))];
-  const shown = players.filter((x) => filter === "全部" || x.position === filter);
-  const favorites = new Set(state.favoritePlayers ?? []);
-  return (
-    <section className="card mt-5 p-5" aria-label="河南队球员卡收藏">
-      <div className="flex flex-wrap items-baseline gap-x-3">
-        <h2 className="font-display text-[22px]">🃏 河南队球员卡</h2>
-        <span className="text-sm font-bold text-[var(--dim)]">
-          数据源 ESPN 收录 {players.length} 人（含出场/进球/助攻，不编造）· 已收藏 {favorites.size} 张
-        </span>
-      </div>
-      {notice && <p role="status" className="mt-2 font-bold text-[var(--red)]">{notice}</p>}
-      {q.isLoading && <p className="mt-3 font-bold text-[var(--dim)]">Pengu 正在翻球员卡…⚽</p>}
-      {q.isError && <p className="mt-3 font-bold text-[var(--dim)]">球员数据暂时拉不到，不编造名单。</p>}
-      {!q.isLoading && players.length === 0 && !q.isError && (
-        <p className="mt-3 font-bold text-[var(--dim)]">数据源暂时没有球员名单。</p>
-      )}
-      {players.length > 0 && (
-        <>
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {positions.map((pos) => (
-              <button key={pos} type="button" aria-pressed={filter === pos} onClick={() => setFilter(pos)}
-                className={`rounded-full px-3 py-1 text-[13px] font-extrabold ${filter === pos ? "bg-[var(--red)] text-white" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>{pos}</button>
-            ))}
-          </div>
-          <ul className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {shown.map((player) => {
-              const collected = favorites.has(player.id);
-              return (
-                <li key={player.id} className={`relative overflow-hidden rounded-2xl border-[1.5px] px-4 py-3 ${collected ? "border-[var(--amber)] bg-[var(--amber-soft)]" : "border-[var(--border)] bg-[var(--ice-soft)]"}`}>
-                  <div className="flex items-start gap-3">
-                    {player.thumb ? (
-                      <img decoding="async" loading="lazy" src={player.thumb} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" />
-                    ) : (
-                      <span aria-hidden className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-[var(--red-soft)] font-display text-xl text-[var(--red)]">
-                        {player.number || "⚽"}
-                      </span>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <b className="block truncate">{player.altName || player.name}</b>
-                      {player.altName && <small className="block truncate font-bold text-[var(--dim)]">{player.name}</small>}
-                      <small className="font-bold text-[var(--dim)]">
-                        {player.number ? `#${player.number} · ` : ""}{player.position || "位置未收录"}
-                        {player.nationality ? ` · ${player.nationality}` : ""}
-                      </small>
-                      <small className="block font-bold text-[var(--dim)]">
-                        {[player.born && `生于 ${player.born}`, player.height, player.weight].filter(Boolean).join(" · ") || "资料未收录"}
-                      </small>
-                      {(player.appearances != null || player.goals != null || player.assists != null || player.saves != null) && (
-                        <small className="mt-1 flex flex-wrap gap-1">
-                          {player.appearances != null && <span className="chip">出场 {player.appearances}</span>}
-                          {player.goals != null && <span className="chip">进球 {player.goals}</span>}
-                          {player.assists != null && <span className="chip">助攻 {player.assists}</span>}
-                          {player.saves != null && <span className="chip">扑救 {player.saves}</span>}
-                        </small>
-                      )}
-                    </div>
-                    <button type="button" disabled={favMut.isPending || !state.isOwner}
-                      aria-label={collected ? `取消收藏 ${player.name}` : `收藏 ${player.name}`}
-                      aria-pressed={collected}
-                      title={state.isOwner ? (collected ? "取消收藏" : "收藏这张卡") : "主人解锁后可收藏"}
-                      onClick={() => favMut.mutate(player.id)}
-                      className="shrink-0 rounded-full bg-[var(--surface)] px-2.5 py-1 text-lg leading-none active:scale-95 disabled:opacity-60">
-                      {collected ? "⭐" : "☆"}
-                    </button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </>
-      )}
-    </section>
-  );
-}
-
 /* ================= 访客留言板（功能 6/6） ================= */
 function MessageBoard({ state }: { state: State }) {
   const queryClient = useQueryClient();
@@ -2082,7 +1985,6 @@ function About({ state }: { state: State }) {
         </div>
       </div>
 
-      <PlayerCards state={state} />
 
       <SectionTitle title="成就徽章墙" sub="打卡、写日志、专注、自测一点点攒出来的证据" />
       <div className="card p-5">

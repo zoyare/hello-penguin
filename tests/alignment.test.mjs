@@ -15,11 +15,11 @@ ok(app.includes("pageFromHash") && app.includes("hashchange") && app.includes("#
 ok(app.includes("添加到主屏幕") && app.includes("beforeinstallprompt"), "install card");
 ok(app.includes("复制 RSS 链接") && app.includes("RSS 订阅"), "rss dual");
 ok(app.includes("搜索学习日志：标题 / 标签 / 内容…"), "search placeholder");
-// 顺序：首页路线图后进度区；日志热力→海报→周报→课程→卡点；关于球员→徽章墙→技能→留言→统计
+// 顺序：首页路线图后进度区；日志热力→海报→周报→课程→卡点；关于徽章墙→技能→留言→统计
 const idx = (s) => { const i = app.indexOf(s); assert.ok(i >= 0, s); return i; };
 ok(idx("12 周路线图") < idx("进度与倒计时") && idx("进度与倒计时") < idx("我的学习方法"), "home order");
 ok(idx("12 周打卡热力图") < idx("<WeeklyPoster") && idx("<WeeklyPoster") < idx("<WeeklyReport") && idx("<WeeklyReport") < idx("<CourseWall") && idx("<CourseWall") < idx("<Mistakes"), "log order");
-ok(idx("<PlayerCards") < idx("成就徽章墙") && idx("成就徽章墙") < idx("技能树") && idx("可能会被问到的") < idx("<MessageBoard"), "about order");
+ok(idx("成就徽章墙") < idx("技能树") && idx("可能会被问到的") < idx("<MessageBoard"), "about order");
 ok(idx("正在孵化中") < idx("PROJECT_DETAILS.map"), "projects order");
 // 自动生成/导出/爱心上限
 ok(app.includes("autoTried") && app.includes("genMut.mutate()"), "diary auto");
@@ -35,5 +35,5 @@ const roster = { athletes: [{ id: "7", displayName: "Gustavo", jersey: "9", posi
     { name: "appearances", value: 28 }, { name: "goals", value: 15 }, { name: "assists", value: 6 }] }] } } }] };
 const ps = normalizeEspnPlayers(roster);
 assert.equal(ps.length, 1); assert.equal(ps[0].goals, 15); assert.equal(ps[0].assists, 6); assert.equal(ps[0].appearances, 28); n += 4;
-ok(app.includes("数据源 ESPN") && app.includes("出场 {player.appearances}"), "player stats ui");
+ok(!app.includes("河南队球员卡") && app.includes("河南队"), "no player cards, henan corner kept");
 console.log(`alignment tests passed: ${n}`);
