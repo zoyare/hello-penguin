@@ -1916,6 +1916,67 @@ function AnalyticsCard() {
   );
 }
 
+
+/* About 左列补充：正在学什么（本周聚焦，与首页倒计时/雷达去重）+ 技能进度（合并原技能树） */
+function AboutNow({ state }: { state: State }) {
+  const pet = state.pet;
+  const week = pet.planDayIndex < 0 ? 0 : Math.min(12, Math.floor(pet.planDayIndex / 7) + 1);
+  const stage = ROAD[Math.min(ROAD.length - 1, Math.max(0, Math.floor((Math.max(1, week) - 1) / 2)))] ?? ROAD[0]!;
+  const nextNote = PLAN_NOTES.find((n) => n.date >= pet.today);
+  return (
+    <div className="card p-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="font-display text-[22px]">📚 正在学什么</h3>
+        <span className="chip" style={{ background: "var(--amber-soft, var(--ice-soft))" }}>
+          {week === 0 ? "准备期 · 12 月 28 日开工" : `第 ${week} 周进行中`}
+        </span>
+      </div>
+      <p className="mt-2 leading-relaxed text-[var(--dim)]">
+        当前阶段是 <b className="text-[var(--text)]">{stage.title} · {stage.sub}</b>（{stage.when}）。
+        {nextNote
+          ? <>下一课是 <b className="text-[var(--text)]">{nextNote.label}《{nextNote.title}》</b>，验收标准：{nextNote.check}。</>
+          : <>本阶段产出：{stage.out[0]}。</>}
+      </p>
+      <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+        {stage.learn.slice(0, 4).map((x) => (
+          <li key={x} className="rounded-2xl bg-[var(--surface2)] px-3.5 py-2.5 text-sm font-bold">🎯 {x}</li>
+        ))}
+      </ul>
+      <p className="mt-3 text-sm font-bold text-[var(--dim)]">练习方式不变：关掉教程空白重写，再改一个需求变式；C++ 算法每天 1 道并行。</p>
+    </div>
+  );
+}
+
+function AboutSkills() {
+  const rows = [
+    ["Python 基础", "已有基础 · 课程项目用过", 65, "var(--green)"],
+    ["C++ 算法", "并行练习中 · 每天 1 道", 40, "var(--green)"],
+    ["FastAPI 接口开发", "学习中 · 第 1 周主攻", 20, "var(--amber)"],
+    ["大模型 API 与 Prompt", "学习中 · 第 2 周接入", 15, "var(--amber)"],
+    ["SQL 与数据库", "接下来 · 第 3–4 周", 10, "var(--ice)"],
+    ["RAG / 向量检索", "接下来 · 第 7–9 周主项目", 5, "var(--ice)"],
+  ] as const;
+  return (
+    <div className="card p-5">
+      <h3 className="font-display text-[22px]">🧭 技能进度</h3>
+      <p className="mt-1 text-sm font-bold text-[var(--dim)]">条长是计划阶段位置，不是熟练度自评——会什么、正在学什么、打算学什么分开写，不夸大。</p>
+      <ul className="mt-3 space-y-3">
+        {rows.map(([name, label, pct, color]) => (
+          <li key={name}>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <b>{name}</b>
+              <span className="text-[12px] font-extrabold text-[var(--dim)]">{label}</span>
+            </div>
+            <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-[var(--surface2)]" role="img" aria-label={`${name}：${label}`}>
+              <div className="h-full rounded-full" style={{ width: `${pct}%`, background: color }} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /* ================= About ================= */
 function About({ state }: { state: State }) {
   const [openQa, setOpenQa] = useState(0);
@@ -1926,7 +1987,8 @@ function About({ state }: { state: State }) {
         一只企鹅、一个方向、十二周。技能不夸大：会什么、正在学什么、打算学什么，分开写。
       </p>
 
-      <div className="mt-5 grid gap-3 lg:grid-cols-[1.2fr_.8fr]">
+      <div className="mt-5 grid items-start gap-3 lg:grid-cols-[1.2fr_.8fr]">
+        <div className="space-y-3">
         <div className="card p-5">
           <div className="flex items-center gap-4">
             <img decoding="async" loading="lazy" src={penguinMain.src} alt="小企鹅形象" className="h-24 w-24 shrink-0 object-contain" />
@@ -1958,6 +2020,10 @@ function About({ state }: { state: State }) {
           </div>
         </div>
 
+        <AboutNow state={state} />
+        <AboutSkills />
+        </div>
+
         <div className="space-y-3">
           <div className="card overflow-hidden">
             <div className="bg-[var(--red)] px-5 py-4 text-white">
@@ -1974,6 +2040,10 @@ function About({ state }: { state: State }) {
           <div className="card p-5">
             <h3 className="font-display text-[22px]">联系我</h3>
             <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">实习机会、项目交流，或者单纯想聊聊企鹅，都欢迎。</p>
+            <div className="mt-3 rounded-2xl bg-[var(--surface2)] px-3.5 py-2.5 font-bold">
+              📣 公众号 · 探索AI新视界
+              <span className="block text-[12px] font-extrabold text-[var(--dim)]">在微信里搜这个名字，学习记录也会同步更新</span>
+            </div>
             <div className="mt-3">
               <ContactButtons />
               <a href="/resume-zoyare.pdf" download="resume-zoyare.pdf"
@@ -1989,31 +2059,6 @@ function About({ state }: { state: State }) {
       <SectionTitle title="成就徽章墙" sub="打卡、写日志、专注、自测一点点攒出来的证据" />
       <div className="card p-5">
         <BadgeWall badges={state.badges ?? []} />
-      </div>
-
-      <SectionTitle title="技能树" sub="三档分开，不夸大——点会随学习进度往右移" />
-      <div className="grid gap-3 sm:grid-cols-3">
-        {([
-          ["已有基础", "课程项目里用过，能独立写小东西", "var(--green)",
-           ["Python 基础语法", "课程项目开发经验", "Git / GitHub 基本使用", "C++ 基础与算法练习"]],
-          ["正在攻克", "第 1–4 周的主战场", "var(--amber)",
-           ["FastAPI 接口开发", "大模型 API 与 Prompt", "HTTP / REST / JSON", "SQL 与数据库设计"]],
-          ["接下来", "第 5 周之后，按计划解锁", "var(--ice)",
-           ["RAG / 向量检索", "Embedding 与 Transformer 直觉", "Agent / Tool Calling", "Docker 与部署"]],
-        ] as const).map(([t, d, color, skills]) => (
-          <div key={t} className="card p-4">
-            <h3 className="font-display text-xl">{t}</h3>
-            <p className="text-sm font-bold text-[var(--dim)]">{d}</p>
-            <ul className="mt-3 space-y-2.5">
-              {skills.map((s) => (
-                <li key={s} className="flex items-center gap-2 font-bold">
-                  <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden />
-                  {s}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
       </div>
 
       <SectionTitle title="企鹅守则" sub="四条自己定的规矩，贴在冰屋墙上" />

@@ -19,7 +19,7 @@ ok(app.includes("搜索学习日志：标题 / 标签 / 内容…"), "search pla
 const idx = (s) => { const i = app.indexOf(s); assert.ok(i >= 0, s); return i; };
 ok(idx("12 周路线图") < idx("进度与倒计时") && idx("进度与倒计时") < idx("我的学习方法"), "home order");
 ok(idx("12 周打卡热力图") < idx("<WeeklyPoster") && idx("<WeeklyPoster") < idx("<WeeklyReport") && idx("<WeeklyReport") < idx("<CourseWall") && idx("<CourseWall") < idx("<Mistakes"), "log order");
-ok(idx("成就徽章墙") < idx("技能树") && idx("可能会被问到的") < idx("<MessageBoard"), "about order");
+ok(idx("技能进度") < idx("成就徽章墙") && idx("可能会被问到的") < idx("<MessageBoard"), "about order");
 ok(idx("正在孵化中") < idx("PROJECT_DETAILS.map"), "projects order");
 // 自动生成/导出/爱心上限
 ok(app.includes("autoTried") && app.includes("genMut.mutate()"), "diary auto");
