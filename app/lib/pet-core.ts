@@ -48,7 +48,7 @@ export const OUTFITS: OutfitItem[] = [
   { id: "wool-hat", name: "毛线帽", emoji: "🧶", slot: "head", price: 45, desc: "暖呼呼，学习不冻脑袋" },
   { id: "glasses", name: "圆框眼镜", emoji: "👓", slot: "face", price: 35, desc: "看代码更清楚" },
   { id: "sunglasses", name: "墨镜", emoji: "🕶️", slot: "face", price: 50, desc: "比赛日耍帅" },
-  { id: "henan-jersey", name: "河南队球衣", emoji: "👕", slot: "body", price: 60, desc: "比赛日穿它加油" },
+  { id: "henan-jersey", name: "河南队球衣", emoji: "🟥", slot: "body", price: 60, desc: "红色球衣，比赛日穿它加油" },
   { id: "grad-cap", name: "学士帽", emoji: "🎓", slot: "head", price: 80, desc: "毕业和上岸的仪式感" },
   { id: "crown", name: "企鹅皇冠", emoji: "👑", slot: "head", price: 120, desc: "坚持打卡的王冠" },
 ];

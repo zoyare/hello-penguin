@@ -61,20 +61,50 @@ function PenguinClock() {
 interface FloatItem { id: number; text: string; dx: number }
 interface BurstItem { id: number; dx: number; dy: number; rot: number; color: string }
 
+/** 河南队红色球衣（自绘 SVG，避免衬衫表情在部分平台渲染成绿色） */
+export function HenanJerseyIcon({ size = 24 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" role="img" aria-label="河南队红色球衣" className="inline-block align-[-4px]">
+      <path d="M22 8 L8 16 L14 30 L20 26 L20 56 L44 56 L44 26 L50 30 L56 16 L42 8 Q32 16 22 8 Z"
+        fill="#d92323" stroke="#8f1414" strokeWidth="2.5" strokeLinejoin="round" />
+      <path d="M22 8 Q32 16 42 8 Q32 20 22 8 Z" fill="#ffffff" />
+      <rect x="20" y="48" width="24" height="4" fill="#ffffff" opacity="0.9" />
+      <text x="32" y="42" textAnchor="middle" fontSize="15" fontWeight="900" fill="#ffffff" fontFamily="sans-serif">豫</text>
+    </svg>
+  );
+}
+
 export function OutfitOverlay({ outfit, size = 92 }: { outfit?: State["pet"]["outfit"]; size?: number }) {
   const equipped = outfit?.equipped ?? {};
-  const pos: Record<string, React.CSSProperties> = {
-    head: { left: "50%", top: "-4%", transform: "translateX(-50%) rotate(-6deg)", fontSize: size * 0.42 },
-    face: { left: "50%", top: "24%", transform: "translateX(-50%)", fontSize: size * 0.38 },
-    neck: { left: "50%", top: "43%", transform: "translateX(-50%)", fontSize: size * 0.4 },
-    body: { left: "68%", top: "55%", transform: "translateX(-50%)", fontSize: size * 0.42 },
+  // 逐件贴合：按企鹅头身比例调位置/大小/角度，阴影贴身不飘，层级 body<neck<face<head
+  const fit: Record<string, { left: string; top: string; scale: number; rotate: number; z: number }> = {
+    "red-scarf":    { left: "50%", top: "44%", scale: 0.46, rotate: -4, z: 5 },
+    "bow":          { left: "63%", top: "-1%", scale: 0.33, rotate: 12, z: 7 },
+    "cap":          { left: "50%", top: "-7%", scale: 0.5, rotate: -5, z: 7 },
+    "wool-hat":     { left: "50%", top: "-6%", scale: 0.47, rotate: -3, z: 7 },
+    "glasses":      { left: "50%", top: "25%", scale: 0.43, rotate: -2, z: 6 },
+    "sunglasses":   { left: "50%", top: "24%", scale: 0.45, rotate: -2, z: 6 },
+    "henan-jersey": { left: "50%", top: "49%", scale: 0.54, rotate: 0, z: 4 },
+    "grad-cap":     { left: "52%", top: "-9%", scale: 0.52, rotate: -8, z: 7 },
+    "crown":        { left: "50%", top: "-11%", scale: 0.42, rotate: -6, z: 7 },
   };
   return (<>
-    {OUTFITS.filter((item) => equipped[item.slot] === item.id).map((item) => (
-      <span key={item.id} aria-hidden data-outfit={item.id}
-        className="pointer-events-none absolute z-[4] leading-none drop-shadow-[0_2px_3px_rgba(34,49,64,.3)]"
-        style={pos[item.slot]}>{item.emoji}</span>
-    ))}
+    {OUTFITS.filter((item) => equipped[item.slot] === item.id).map((item) => {
+      const f = fit[item.id] ?? { left: "50%", top: "20%", scale: 0.42, rotate: 0, z: 5 };
+      return (
+        <span key={item.id} aria-hidden data-outfit={item.id}
+          className="pointer-events-none absolute leading-none"
+          style={{
+            left: f.left, top: f.top, zIndex: f.z,
+            transform: `translateX(-50%) rotate(${f.rotate}deg)`,
+            transformOrigin: "50% 85%",
+            fontSize: size * f.scale,
+            filter: "drop-shadow(0 3px 3px rgba(34,49,64,.28)) saturate(1.05)",
+          }}>
+          {item.id === "henan-jersey" ? <HenanJerseyIcon size={size * f.scale} /> : item.emoji}
+        </span>
+      );
+    })}
   </>);
 }
 
@@ -848,7 +878,7 @@ export function Pet({ state }: { state: State }) {
                           aria-label={`${owned ? wearing ? "脱下" : "穿上" : "购买"}${item.name}`}
                           onClick={() => { if (guardOwner()) outfitMut.mutate({ id: item.id, slot: item.slot, buy: !owned, wearing }); }}
                           className={`rounded-2xl border-[1.5px] px-3 py-2.5 text-left disabled:opacity-50 ${wearing ? "border-[var(--red)] bg-[var(--red-soft)]" : "border-[var(--border)] bg-[var(--surface)]"}`}>
-                          <span className="text-xl" aria-hidden>{item.emoji}</span>
+                          <span className="text-xl" aria-hidden>{item.id === "henan-jersey" ? <HenanJerseyIcon size={26} /> : item.emoji}</span>
                           <span className="ml-1 font-extrabold">{item.name}</span>
                           <small className="block text-[12px] font-bold text-[var(--dim)]">{item.desc}</small>
                           <small className="font-extrabold text-[var(--red)]">

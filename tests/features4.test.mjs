@@ -78,6 +78,13 @@ test("1 换装契约：9 件 id/价格与云端一致，action 参数 item 与 s
     ["grad-cap",80,"head"],["crown",120,"head"]]);
   const db=readFileSync(new URL("../app/lib/pet-db.ts",import.meta.url),"utf8");
   assert.match(db,/buyOutfit \{ item \}/); assert.match(db,/equipOutfit \{ slot, item \}/);
+  // 河南队球衣是红色：自绘 SVG，不用会渲染成绿色的 👕
+  const pet=readFileSync(new URL("../app/components/Pet.tsx",import.meta.url),"utf8");
+  assert.match(pet,/HenanJerseyIcon/); assert.match(pet,/fill="#d92323"/);
+  assert.ok(!pet.includes("👕") && !OUTFITS.some(x=>x.emoji==="👕"), "no green shirt emoji");
+  // 9 件逐件贴合配置齐全（位置/比例/角度/层级）
+  for (const x of OUTFITS) assert.ok(pet.includes(`"${x.id}":`), `fit ${x.id}`);
+  assert.match(pet,/transformOrigin: "50% 85%"/);
   const st=stateFromStore(normalizeStore({...seed(),outfit:{owned:["bow"],equipped:{head:"bow"}}}),false);
   assert.deepEqual(st.pet.outfit,{owned:["bow"],equipped:{head:"bow"}});
   assert.deepEqual(st.outfit,st.pet.outfit);
