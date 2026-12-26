@@ -14,6 +14,7 @@ export function BadgeWall({ badges, compact = false }: { badges: BadgeView[]; co
         {badges.map((b) => (
           <div
             key={b.id}
+            data-search-anchor={`badge-${b.id}`}
             className={`fx-clay rounded-2xl border-[1.5px] px-3 py-3 text-center ${
               b.unlocked
                 ? "border-[var(--amber)] bg-[var(--amber-soft)]"

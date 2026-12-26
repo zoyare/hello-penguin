@@ -16,6 +16,8 @@ import { countdownViews } from "../lib/countdowns";
 import { festivalForDate } from "../lib/festivals";
 import { weeklyReport } from "../lib/weekly-report";
 import { CountUp, Magnetic, Reveal, spotlightProps } from "./design-fx";
+import { GlobalSearch } from "./GlobalSearch";
+import type { SearchItem } from "../lib/global-search";
 
 type Page = "home" | "projects" | "log" | "about";
 
@@ -170,6 +172,19 @@ export function App() {
     applyLang(next);
   };
   const [contactOpen, setContactOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [projectDetail, setProjectDetail] = useState<string | null>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      const typing = !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+      if ((e.key === "/" && !typing) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k")) {
+        e.preventDefault(); setSearchOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const [theme, setTheme] = useState<"auto" | "dark" | "light">("auto");
   useEffect(() => {
     try {
@@ -191,6 +206,27 @@ export function App() {
     setPage(p);
     try { window.history.replaceState(null, "", PAGE_HASH[p]); } catch { /* ignore */ }
     window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  // 全站搜索直达：切页后滚到对应卡片并闪烁高亮；项目打开详情
+  const searchNavigate = (item: SearchItem) => {
+    if (item.projectId && PROJECT_DETAILS.some((d) => d.id === item.projectId)) {
+      setProjectDetail(item.projectId);
+    } else if (item.page === "projects") {
+      setProjectDetail(null);
+    }
+    go(item.page);
+    const anchor = item.anchor ?? (item.projectId ? `project-${item.projectId}` : undefined);
+    if (anchor) {
+      window.setTimeout(() => {
+        const el = document.querySelector(`[data-search-anchor="${anchor}"]`);
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          el.classList.add("search-flash");
+          window.setTimeout(() => el.classList.remove("search-flash"), 2200);
+        }
+      }, 160);
+    }
   };
 
   return (
@@ -221,6 +257,11 @@ export function App() {
           </nav>
           {/* 右：语言 + 联系，与导航分组分隔 */}
           <div className="ml-auto flex shrink-0 items-center gap-1.5 md:ml-0 md:gap-2 md:border-l md:border-[var(--border)] md:pl-5">
+            <button type="button" onClick={() => setSearchOpen(true)}
+              aria-label="全站搜索" aria-haspopup="dialog" aria-expanded={searchOpen} title="全站搜索（/）"
+              className="nav-chip whitespace-nowrap rounded-full px-2.5 py-1.5 text-[13px] md:px-3 md:py-2 md:text-sm font-extrabold text-[var(--dim)] hover:text-[var(--text)] active:scale-95">
+              🔍<span className="hidden sm:inline"> 搜索</span>
+            </button>
             <button type="button" onClick={cycleTheme}
               aria-label={theme === "auto" ? "深色模式：跟随系统，点击切换" : theme === "dark" ? "深色模式：夜空，点击切换" : "深色模式：浅色，点击切换"}
               title={theme === "auto" ? "跟随系统" : theme === "dark" ? "企鹅夜空" : "浅色"}
@@ -257,7 +298,7 @@ export function App() {
         {state.data && (
           <>
             {page === "home" && <Home state={state.data} go={go} />}
-            {page === "projects" && <Projects />}
+            {page === "projects" && <Projects detailId={projectDetail} setDetailId={setProjectDetail} />}
             {page === "log" && <StudyLog state={state.data} />}
             {page === "about" && <About state={state.data} />}
           </>
@@ -271,6 +312,10 @@ export function App() {
 
       {state.data && <Pet state={state.data} />}
       {contactOpen && <ContactSheet onClose={() => setContactOpen(false)} />}
+      {searchOpen && state.data && (
+        <GlobalSearch state={state.data} projects={SEARCH_PROJECTS}
+          onClose={() => setSearchOpen(false)} onNavigate={searchNavigate} />
+      )}
     </div>
   );
 }
@@ -859,9 +904,18 @@ const PROJECT_DETAILS = [
     highlights: ["引用来源可溯源", "答错记录驱动优化"] },
 ] as const;
 
-function Projects() {
+const SEARCH_PROJECTS = [
+  ...PROJECT_DETAILS,
+  { id: "course-project", name: "课程项目", status: "待整理",
+    intro: "大学里做过的课程项目会整理到这里：补上背景、我负责的部分和技术选型，挑最能打的一个先放。",
+    stack: [] as string[], highlights: [] as string[] },
+  { id: "agent-tool", name: "Agent 小工具 + 部署上线", status: "第 10–11 周",
+    intro: "给主项目加上 Tool Calling 能力（查数据库 / 调外部 API），再用 Docker 部署，让别人按 README 就能把项目跑起来。",
+    stack: ["Tool Calling", "Docker", "部署"], highlights: [] as string[] },
+];
+
+function Projects({ detailId, setDetailId }: { detailId: string | null; setDetailId: (id: string | null) => void }) {
   const [openQa, setOpenQa] = useState(0);
-  const [detailId, setDetailId] = useState<string | null>(null);
   const detail = PROJECT_DETAILS.find((d) => d.id === detailId);
   if (detail) {
     return (
@@ -936,7 +990,7 @@ function Projects() {
           </div>
           <p className="mt-2 text-sm font-bold">目标：能回答「为什么切分文档、为什么用向量检索」</p>
         </div>
-        <div className="card p-4">
+        <div className="card p-4" data-search-anchor="project-course-project">
           <span className="chip">待整理</span>
           <h3 className="mt-2 font-display text-xl">课程项目</h3>
           <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
@@ -944,7 +998,7 @@ function Projects() {
           </p>
           <p className="mt-2 text-sm font-bold">整理中 · 上线前补齐</p>
         </div>
-        <div className="card p-4">
+        <div className="card p-4" data-search-anchor="project-agent-tool">
           <span className="chip">第 10–11 周</span>
           <h3 className="mt-2 font-display text-xl">Agent 小工具 + 部署上线</h3>
           <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
@@ -1227,7 +1281,7 @@ function CourseWall({ state }: { state: State }) {
       {notice && <p role="status" className="mt-2 font-bold text-[var(--red)]">{notice}</p>}
       <ul className="mt-3 grid gap-2.5 sm:grid-cols-2">
         {courses.map((c) => (
-          <li key={c.id} className="rounded-2xl border-[1.5px] border-[var(--border)] px-4 py-3">
+          <li key={c.id} data-search-anchor={`course-${c.id}`} className="rounded-2xl border-[1.5px] border-[var(--border)] px-4 py-3">
             <div className="flex items-start gap-2">
               <div className="min-w-0 flex-1">
                 <b className="block">{c.title}</b>
@@ -1606,7 +1660,7 @@ function Mistakes({ state }: { state: State }) {
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
           {state.mistakes.map((m) => (
-            <article key={m.id} className="card p-4" style={m.status === "resolved" ? { opacity: 0.75 } : undefined}>
+            <article key={m.id} data-search-anchor={`mistake-${m.id}`} className="card p-4" style={m.status === "resolved" ? { opacity: 0.75 } : undefined}>
               <div className="flex items-center gap-2">
                 <span className="chip" style={m.status === "open" ? { background: "var(--amber-soft)" } : { background: "var(--green-soft)" }}>
                   {m.status === "open" ? "待解决" : "已解决 ✓"}
@@ -1642,7 +1696,7 @@ interface NoteItem {
 function NoteCard({ n, onEdit, onDelete }: { n: NoteItem; onEdit?: () => void; onDelete?: () => void }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   return (
-    <article className="card p-4">
+    <article className="card p-4" data-search-anchor={n.key}>
       <div className="flex items-center gap-2">
         <span className="text-[13px] font-extrabold text-[var(--red)]">{n.label}</span>
         {n.real
