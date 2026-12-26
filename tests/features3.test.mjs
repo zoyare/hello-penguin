@@ -22,6 +22,12 @@ assert.equal(st.logCount, 1);
 assert.deepEqual(st.badgesThisWeek, ["破壳第一天"]);
 assert.match(app, /每周学习海报/);
 assert.match(app, /toDataURL\("image\/png"\)/);
+// 海报预览：统计区横排网格在海报内，桌面/手机不竖排不溢出；下载图长标题按宽度截断
+assert.match(app, /grid-cols-2 gap-3 md:grid-cols-3/);
+assert.match(app, /min-w-0 overflow-hidden rounded-\[22px\]/);
+assert.match(app, /whitespace-nowrap font-round/);
+assert.match(app, /measureText\(t\)\.width > maxWidth/);
+assert.match(app, /⬇ 下载海报/);
 
 // 深色：跟随系统默认 + 手动覆盖 + 记住
 assert.match(css, /:root\[data-theme="dark"\]/);

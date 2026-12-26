@@ -1061,12 +1061,18 @@ function WeeklyPoster({ state }: { state: State }) {
         x.fillStyle = "#df3a35"; x.font = "900 52px 'Noto Sans SC', sans-serif";
         x.fillText(v, cx, cy + 48);
       });
+      // 长标题按画布宽度截断，避免下载图文字溢出海报
+      const fit = (text: string, maxWidth: number) => {
+        let t = text;
+        while (t.length > 1 && x.measureText(t).width > maxWidth) t = t.slice(0, -1);
+        return t === text ? t : `${t}…`;
+      };
       x.fillStyle = "#2b3a4a"; x.font = "700 36px 'Noto Sans SC', sans-serif";
       const titles = stats.logTitles.length ? stats.logTitles.map((t) => `《${t}》`).join(" ") : "这周还没写日志，下周补上";
-      x.fillText(titles.slice(0, 34), 540, 1180);
+      x.fillText(fit(titles, 940), 540, 1180);
       if (stats.badgesThisWeek.length) {
         x.fillStyle = "#f59e2c";
-        x.fillText(`新徽章：${stats.badgesThisWeek.join("、")}`.slice(0, 30), 540, 1245);
+        x.fillText(fit(`新徽章：${stats.badgesThisWeek.join("、")}`, 940), 540, 1245);
       }
       x.fillStyle = "#5f7183"; x.font = "700 32px 'Noto Sans SC', sans-serif";
       x.fillText("Hello, Penguin · zoyare", 540, 1310);
@@ -1076,18 +1082,68 @@ function WeeklyPoster({ state }: { state: State }) {
       a.click();
     } finally { setBusy(false); }
   };
+  const md = (d: string) => `${Number(d.slice(5, 7))}月${Number(d.slice(8, 10))}日`;
+  const previewRows: [string, string][] = [
+    ["本周打卡", `${stats.checkinDays} / 7 天`],
+    ["连续坚持", `${stats.streak} 天`],
+    ["本周日志", `${stats.logCount} 篇`],
+    ["成就徽章", `${stats.badgesUnlocked} 枚`],
+    ["金币", `${stats.coins}`],
+    ["Pengu 等级", `Lv.${stats.level}`],
+  ];
+  const share = async () => {
+    const text = `本周学习海报 ${md(stats.start)} — ${md(stats.end)}：打卡 ${stats.checkinDays}/7 天，日志 ${stats.logCount} 篇，徽章 ${stats.badgesUnlocked} 枚。Hello, Penguin · zoyare`;
+    if (navigator.share) {
+      await navigator.share({ title: "本周学习海报", text, url: window.location.href }).catch(() => undefined);
+    } else {
+      await copyText(text);
+    }
+  };
   return (
-    <div className="card mt-5 flex flex-wrap items-center gap-3 p-5">
-      <div className="min-w-0 flex-1">
-        <h2 className="font-display text-[22px]">每周学习海报</h2>
-        <p className="text-sm font-bold text-[var(--dim)]">
-          近 7 天打卡 {stats.checkinDays} 天 · 日志 {stats.logCount} 篇 · 徽章 {stats.badgesUnlocked} 枚 · 金币 {stats.coins}
-        </p>
+    <section className="card mt-5 min-w-0 overflow-hidden p-5" aria-label="每周学习海报">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="font-display text-[22px]">每周学习海报</h2>
+          <p className="text-sm font-bold leading-relaxed text-[var(--dim)]">
+            自动汇总本周（{md(stats.start)} — {md(stats.end)}）的打卡、日志、徽章和金币，生成一张企鹅风分享图。数据都是真实记录，海报随打卡实时更新。
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-wrap gap-2">
+          <button type="button" onClick={download} disabled={busy} className="btn-red active:scale-95 disabled:opacity-50">
+            {busy ? "生成中…" : "⬇ 下载海报"}
+          </button>
+          <button type="button" onClick={share} className="btn-ghost active:scale-95">分享</button>
+        </div>
       </div>
-      <button type="button" onClick={download} disabled={busy} className="btn-red active:scale-95 disabled:opacity-50">
-        {busy ? "生成中…" : "下载分享图"}
-      </button>
-    </div>
+      {/* 海报预览：统计区横排网格在海报内，桌面/手机都不挤成竖排、不溢出 */}
+      <div className="mt-4 min-w-0 overflow-hidden rounded-[22px] border border-[var(--border)] bg-gradient-to-b from-[#e3f1f8] to-white text-[#223140]">
+        <div className="h-2 bg-gradient-to-r from-[#f59e2c] via-[#df3a35] to-[#df3a35]" />
+        <div className="min-w-0 px-4 py-6 text-center sm:px-8 sm:py-8">
+          <h3 className="font-display text-4xl leading-tight sm:text-5xl">本周学习海报</h3>
+          <p className="mt-2 text-base font-extrabold text-[#5f7183] sm:text-xl">
+            {md(stats.start)} — {md(stats.end)} · zoyare 与 Pengu
+          </p>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={penguinMain.src} alt="Pengu" className="mx-auto mt-4 w-40 max-w-full sm:w-56" loading="lazy" decoding="async" />
+          <div className="mx-auto mt-5 grid w-full min-w-0 max-w-2xl grid-cols-2 gap-3 md:grid-cols-3">
+            {previewRows.map(([k, v]) => (
+              <div key={k} className="min-w-0 rounded-2xl bg-white/85 px-3 py-3 shadow-sm">
+                <div className="whitespace-nowrap text-xs font-bold text-[#5f7183] sm:text-sm">{k}</div>
+                <div className="mt-1 whitespace-nowrap font-round text-xl font-black text-[#df3a35] sm:text-2xl">{v}</div>
+              </div>
+            ))}
+          </div>
+          <p className="mx-auto mt-5 max-w-2xl break-words text-sm font-bold leading-relaxed text-[#5f7183]">
+            {stats.logTitles.length ? stats.logTitles.map((t) => `《${t}》`).join(" ") : "这周还没写日志，下周补上"}
+          </p>
+          {stats.badgesThisWeek.length > 0 && (
+            <p className="mx-auto mt-1 max-w-2xl break-words text-sm font-extrabold text-[#b45309]">
+              新徽章：{stats.badgesThisWeek.join("、")}
+            </p>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
 
