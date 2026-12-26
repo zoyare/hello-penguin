@@ -1104,8 +1104,8 @@ function WeeklyPoster({ state }: { state: State }) {
   };
   return (
     <section className="card mt-5 min-w-0 overflow-hidden p-5" aria-label="每周学习海报">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="min-w-0 flex-1">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="min-w-0 w-full flex-1 sm:w-auto">
           <h2 className="font-display text-[22px]">每周学习海报</h2>
           <p className="text-sm font-bold leading-relaxed text-[var(--dim)]">
             自动汇总本周（{md(stats.start)} — {md(stats.end)}）的打卡、日志、徽章和金币，生成一张企鹅风分享图。数据都是真实记录，海报随打卡实时更新。
@@ -1307,7 +1307,7 @@ function WeeklyReport({ state }: { state: State }) {
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="font-display text-[22px]">🗞️ AI 周报</h2>
         <span className="text-sm font-bold text-[var(--dim)]">最近 7 天真实数据汇总，可复制 Markdown</span>
-        <span className="ml-auto flex gap-2">
+        <span className="ml-auto flex flex-wrap gap-2">
           <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="btn-ghost">{open ? "收起" : "预览周报"}</button>
           <button type="button" onClick={copy} className="btn-red">{copied ? "已复制 ✓" : "复制周报"}</button>
         </span>
@@ -1942,7 +1942,18 @@ function AnalyticsCard() {
     },
   });
   const labels: Record<string, string> = { home: "首页", projects: "项目", log: "学习日志", about: "关于我" };
-  const days = q.data ? Object.entries(q.data.days).sort().slice(-7) : [];
+  // 近 7 天柱状图：按北京时间补齐最近 7 个自然日（无记录=0，真实数据不编造）
+  const days: [string, number][] = (() => {
+    if (!q.data) return [];
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date());
+    const base = new Date(`${today}T12:00:00+08:00`).getTime();
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" })
+        .format(new Date(base - (6 - i) * 86400000));
+      return [d, q.data!.days[d] ?? 0] as [string, number];
+    });
+  })();
+  const maxDay = Math.max(1, ...days.map(([, n]) => n));
   return (
     <>
       <SectionTitle title="访问统计" sub="只有主人能看到 · 只计数，不存 IP 和访客信息" />
@@ -1963,11 +1974,19 @@ function AnalyticsCard() {
                 </div>
               ))}
             </div>
-            {days.length > 0 && (
-              <p className="mt-3 text-sm font-bold text-[var(--dim)]">
-                近 7 天：{days.map(([d, n]) => `${d.slice(5)} ${n} 次`).join(" · ")}
-              </p>
-            )}
+            <div className="mt-4" role="img" aria-label={`近 7 天访问柱状图：${days.map(([d, n]) => `${d.slice(5)} ${n} 次`).join("，")}`}>
+              <p className="text-sm font-extrabold text-[var(--dim)]">近 7 天访问</p>
+              <div className="mt-2 flex h-32 items-end gap-2 sm:gap-3">
+                {days.map(([d, n]) => (
+                  <div key={d} className="flex min-w-0 flex-1 flex-col items-center justify-end gap-1 self-stretch">
+                    <span className="font-round text-sm font-extrabold">{n}</span>
+                    <div className="w-full max-w-10 rounded-t-xl bg-gradient-to-t from-[var(--ice)] to-[var(--red)] transition-all"
+                      style={{ height: `${Math.max(4, Math.round((n / maxDay) * 72))}px` }} />
+                    <span className="whitespace-nowrap text-[11px] font-bold text-[var(--dim)]">{d.slice(5)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
           </>
         )}
       </div>
@@ -2181,20 +2200,20 @@ function About({ state }: { state: State }) {
       {state.isOwner && <AnalyticsCard />}
 
       {state.isOwner && (
-        <div className="card mt-3 flex flex-wrap items-center gap-3 p-5">
-          <div className="min-w-0 flex-1">
+        <div className="card mt-3 flex flex-col gap-3 p-5 sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="min-w-0 w-full flex-1 sm:w-auto">
             <h3 className="font-display text-[22px]">数据备份</h3>
             <p className="text-sm font-bold text-[var(--dim)]">导出日志、错题卡点、打卡记录为 JSON + Markdown，只有主人能下载。</p>
           </div>
-          <span className="flex gap-2">
+          <span className="flex flex-wrap gap-2">
             <a href="/api/export" download className="btn-red !px-5 !py-2.5 text-sm active:scale-95">导出 JSON</a>
             <a href="/api/export?format=md" download className="btn-ghost !px-5 !py-2.5 text-sm active:scale-95">导出 Markdown</a>
           </span>
         </div>
       )}
 
-      <div className="card mt-5 flex flex-wrap items-center gap-3 p-5">
-        <div className="min-w-0 flex-1">
+      <div className="card mt-5 flex flex-col gap-3 p-5 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="min-w-0 w-full flex-1 sm:w-auto">
           <h3 className="font-display text-[22px]">📲 添加到主屏幕</h3>
           <p className="text-sm font-bold text-[var(--dim)]">把 Hello, Penguin 装到手机主屏幕，像 App 一样打开 Pengu，离线也能看。</p>
         </div>

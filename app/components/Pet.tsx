@@ -185,6 +185,20 @@ export function Pet({ state }: { state: State }) {
     window.clearTimeout(bubbleTimer.current);
     bubbleTimer.current = window.setTimeout(() => setBubble(""), ms);
   }, []);
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  // 气泡靠屏幕边缘时自动内收，绝不溢出左右/顶部
+  useEffect(() => {
+    const el = bubbleRef.current;
+    if (!bubble || !el) return;
+    el.style.transform = "translateX(-50%)";
+    const r = el.getBoundingClientRect();
+    let shift = 0;
+    if (r.right > window.innerWidth - 8) shift = window.innerWidth - 8 - r.right;
+    if (r.left + shift < 8) shift = 8 - r.left;
+    el.style.transform = `translateX(calc(-50% + ${Math.round(shift)}px))`;
+    if (r.top < 8) { el.style.bottom = "auto"; el.style.top = "calc(100% + 4px)"; }
+    else { el.style.top = "auto"; el.style.bottom = "calc(100% + 4px)"; }
+  }, [bubble]);
 
   // 节日彩蛋：节日当天 Pengu 冒泡祝福一次
   useEffect(() => {
@@ -695,7 +709,7 @@ export function Pet({ state }: { state: State }) {
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setPanelOpen((o) => !o); } }}
       >
         {bubble && (
-          <div className="absolute bottom-full left-1/2 mb-1 w-max max-w-[220px] -translate-x-1/2 rounded-2xl rounded-bl-sm border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[13px] font-bold leading-snug shadow-[var(--shadow)]">
+          <div ref={bubbleRef} className="absolute bottom-full left-1/2 mb-1 w-max max-w-[min(220px,calc(100vw-16px))] -translate-x-1/2 rounded-2xl rounded-bl-sm border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[13px] font-bold leading-snug shadow-[var(--shadow)]">
             {bubble}
           </div>
         )}

@@ -42,12 +42,14 @@
     min-height: 2rem;
   }
   body { font-family: "Noto Sans SC", system-ui, sans-serif; }
+  html, body { overflow-x: clip; max-width: 100%; }
 }
 
 .font-display { font-family: "ZCOOL KuaiLe", "Baloo 2", "Noto Sans SC", sans-serif; }
 .font-round { font-family: "Baloo 2", "Noto Sans SC", sans-serif; }
 
 .card {
+  min-width: 0; max-width: 100%;
   background: var(--surface); border: 1.5px solid var(--border);
   border-radius: var(--radius); box-shadow: var(--shadow-sm);
 }
