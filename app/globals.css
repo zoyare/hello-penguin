@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Noto+Sans+SC:wght@400;500;700;900&family=ZCOOL+KuaiLe&display=swap');
 @import "tailwindcss";
 
 @theme {
@@ -275,3 +274,29 @@ button.card:hover, a.card:hover {
 .matchday-ball{display:inline-block;animation:matchday-ball-bounce 1s ease-in-out infinite}
 .reaction-emoji{display:inline-block;animation:pg-act-pat .8s ease-in-out infinite}
 @media (prefers-reduced-motion: reduce){.thinking-bubble,.thought-dot,.heart-burst,.festival-accessory,.matchday-ball,.reaction-emoji,.pet-act-wake{animation:none}}
+
+/* ===== 设计词库推荐组合（与云端版同步） ===== */
+/* 弹簧动画+轻微过冲 */
+.btn-red,.btn-ghost,.nav-pill{transition:transform .38s cubic-bezier(.34,1.56,.64,1),box-shadow .25s ease,background .2s ease}
+button.card,a.card{transition:transform .42s cubic-bezier(.34,1.45,.64,1),box-shadow .3s ease,border-color .25s ease}
+button.card:hover,a.card:hover{transform:translateY(-3px) scale(1.008)}
+.btn-red:hover{transform:translateY(-1px) scale(1.02)}
+/* 轻量黏土拟态：只用于按钮/徽章/装扮钮/芯片 */
+.btn-red{box-shadow:inset 0 2px 3px rgba(255,255,255,.45),inset 0 -3px 5px rgba(0,0,0,.18),0 8px 18px -6px rgba(223,58,53,.55)}
+.btn-ghost{box-shadow:inset 0 2px 3px rgba(255,255,255,.7),inset 0 -3px 5px rgba(43,58,74,.10),0 6px 14px -8px rgba(43,58,74,.35)}
+.chip{box-shadow:inset 0 1.5px 2px rgba(255,255,255,.65),inset 0 -2px 3px rgba(43,58,74,.10)}
+.fx-clay{box-shadow:inset 0 3px 5px rgba(255,255,255,.55),inset 0 -4px 7px rgba(43,58,74,.14),0 8px 18px -10px rgba(43,58,74,.4)!important}
+/* 便当网格：桌面大小卡错落，手机单列 */
+.fx-bento{display:grid;gap:12px}
+@media(min-width:640px){.fx-bento{grid-template-columns:repeat(3,1fr)}.fx-bento>:first-child{grid-column:span 2}.fx-bento>:nth-child(3){grid-column:span 3}}
+/* 重点卡渐变边框+环境阴影 */
+.fx-gradient{position:relative;border:1.5px solid transparent;background:linear-gradient(var(--surface),var(--surface)) padding-box,linear-gradient(135deg,var(--red),#f59e2c,var(--ice)) border-box;box-shadow:0 18px 40px -18px rgba(223,58,53,.35),0 10px 30px -14px rgba(80,150,190,.45)}
+/* 桌面聚光灯（hover 设备才显示，手机降级关闭） */
+.fx-spotlight{position:relative}
+@media(hover:hover) and (pointer:fine){.fx-spotlight::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(420px circle at var(--spot-x,50%) var(--spot-y,50%),rgba(150,205,235,.28),transparent 65%);opacity:0;transition:opacity .3s}.fx-spotlight:hover::before{opacity:1}}
+/* 磁性按钮容器：弹簧回弹 */
+.fx-magnetic{display:inline-flex;transition:transform .45s cubic-bezier(.34,1.56,.64,1);will-change:transform}
+/* 交错滚动显现：显现前可见，入场上浮淡入 */
+@keyframes fx-reveal{from{opacity:.25;transform:translateY(16px) scale(.985)}to{opacity:1;transform:none}}
+.fx-reveal-in{animation:fx-reveal .65s cubic-bezier(.22,1.2,.36,1) both}
+@media(prefers-reduced-motion:reduce){.fx-reveal-in{animation:none}.fx-magnetic{transition:none}button.card:hover,a.card:hover,.btn-red:hover{transform:none}}

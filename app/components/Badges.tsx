@@ -14,7 +14,7 @@ export function BadgeWall({ badges, compact = false }: { badges: BadgeView[]; co
         {badges.map((b) => (
           <div
             key={b.id}
-            className={`rounded-2xl border-[1.5px] px-3 py-3 text-center ${
+            className={`fx-clay rounded-2xl border-[1.5px] px-3 py-3 text-center ${
               b.unlocked
                 ? "border-[var(--amber)] bg-[var(--amber-soft)]"
                 : "border-[var(--border)] bg-[var(--surface2)] opacity-70"

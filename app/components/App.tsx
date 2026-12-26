@@ -15,6 +15,7 @@ import { matchdayReminder } from "../lib/henan";
 import { countdownViews } from "../lib/countdowns";
 import { festivalForDate } from "../lib/festivals";
 import { weeklyReport } from "../lib/weekly-report";
+import { CountUp, Magnetic, Reveal, spotlightProps } from "./design-fx";
 
 type Page = "home" | "projects" | "log" | "about";
 
@@ -243,7 +244,7 @@ export function App() {
       <main id="main" tabIndex={-1} className="relative z-[2] mx-auto max-w-5xl px-4 pb-16 outline-none">
         {state.isPending && (
           <div className="py-24 text-center">
-            <img decoding="async" src={penguinMain.src} alt="" className="mx-auto h-28 w-28 object-contain" />
+            <img decoding="async" loading="lazy" width={112} height={112} src={penguinMain.src} alt="" className="mx-auto h-28 w-28 object-contain" />
             <p className="mt-3 font-bold text-[var(--dim)]">小企鹅正在从云端游过来…</p>
           </div>
         )}
@@ -381,7 +382,7 @@ function CountdownCard({ state }: { state: State }) {
               <b className="block truncate">{v.title}</b>
               <small className="font-bold text-[var(--dim)]">{v.date}{v.note ? ` · ${v.note}` : ""}</small>
             </div>
-            <span className={`shrink-0 rounded-full px-2.5 py-1 text-[13px] font-extrabold ${v.days === 0 ? "bg-[var(--red)] text-white" : v.days > 0 && v.days <= 7 ? "bg-[var(--red-soft)] text-[var(--red)]" : "bg-[var(--surface)] text-[var(--dim)]"}`}>{v.label}</span>
+            <span className={`shrink-0 rounded-full px-2.5 py-1 text-[13px] font-extrabold ${v.days === 0 ? "bg-[var(--red)] text-white" : v.days > 0 && v.days <= 7 ? "bg-[var(--red-soft)] text-[var(--red)]" : "bg-[var(--surface)] text-[var(--dim)]"}`}>{v.days === 0 ? v.label : <>{v.days > 0 ? "还有 " : "已过 "}<CountUp value={Math.abs(v.days)} suffix=" 天" /></>}</span>
             {state.isOwner && !v.builtin && (
               <button type="button" aria-label={`删除倒计时 ${v.title}`} disabled={delMut.isPending}
                 onClick={() => delMut.mutate(v.id)} className="shrink-0 rounded-full bg-[var(--surface)] px-2 py-1 text-[12px] font-extrabold text-[var(--red)] active:scale-95">删</button>
@@ -509,7 +510,7 @@ function Home({ state, go }: { state: State; go: (p: Page) => void }) {
   return (
     <div>
       <FestivalBanner today={pet.today} />
-      <section className="grid items-center gap-6 pb-4 pt-8 sm:grid-cols-[1.15fr_.85fr]">
+      <section className="fx-spotlight grid items-center gap-6 rounded-[28px] pb-4 pt-8 sm:grid-cols-[1.15fr_.85fr]" {...spotlightProps()}>
         <div>
           <span className="chip" style={{ background: "var(--red-soft)", color: "var(--red)" }}>
             Python + AI 应用开发 · 正在准备实习
@@ -524,11 +525,11 @@ function Home({ state, go }: { state: State; go: (p: Page) => void }) {
             <b className="text-[var(--text)]">能演示、能讲清原理的项目</b>。
           </p>
           <div className="mt-5 flex flex-wrap gap-2.5">
-            <button type="button" className="btn-red" onClick={() => go("projects")}>看我的项目 →</button>
+            <Magnetic><button type="button" className="btn-red" onClick={() => go("projects")}>看我的项目 →</button></Magnetic>
             <button type="button" className="btn-ghost" onClick={() => go("log")}>看学习日志</button>
           </div>
           <div className="mt-6 flex gap-6">
-            {([["12 周", "系统学习计划"], ["3–5 小时", "每天投入"], ["12 月 28 日", "正式开工"]] as const).map(([v, l]) => (
+            {([[<CountUp key="n" value={12} suffix=" 周" />, "系统学习计划"], ["3–5 小时", "每天投入"], ["12 月 28 日", "正式开工"]] as const).map(([v, l]) => (
               <div key={l}>
                 <div className="font-round text-[22px] font-bold">{v}</div>
                 <div className="text-[13px] font-bold text-[var(--dim)]">{l}</div>
@@ -549,7 +550,7 @@ function Home({ state, go }: { state: State; go: (p: Page) => void }) {
             <span className="hero-penguin-stage relative mx-auto block w-[86%]">
               <span className="hero-penguin-float relative block">
                 <span key={jumpKey} className={`relative block ${jumpKey > 0 ? "hero-penguin-jump" : ""}`}>
-                  <img decoding="async" src={penguinMain.src} alt="可爱的小企鹅形象" draggable={false}
+                  <img decoding="async" fetchPriority="high" width={340} height={340} src={penguinMain.src} alt="可爱的小企鹅形象" draggable={false}
                     className="block w-full object-contain drop-shadow-[0_14px_18px_rgba(34,49,64,.22)]" />
                   <OutfitOverlay outfit={state.pet.outfit} size={260} />
                   <span className="hero-penguin-eyelid hero-penguin-eyelid-left" aria-hidden />
@@ -600,8 +601,8 @@ function Home({ state, go }: { state: State; go: (p: Page) => void }) {
       </section>
 
       <SectionTitle title="最近在忙什么" sub="项目、笔记、进度，一眼看完" />
-      <div className="grid gap-3 sm:grid-cols-3">
-        <button type="button" onClick={() => go("projects")} className="card p-4 text-left">
+      <div className="fx-bento">
+        <button type="button" onClick={() => go("projects")} className="card fx-gradient p-4 text-left">
           <span className="chip" style={{ background: "var(--amber-soft)" }}>正在孵化中</span>
           <h3 className="mt-2 font-display text-xl">AI 学习任务管理器</h3>
           <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
@@ -626,7 +627,7 @@ function Home({ state, go }: { state: State; go: (p: Page) => void }) {
             2026 年 12 月 28 日到 2027 年 3 月 21 日，从 Python 工程化一路走到 RAG 主项目和实习投递。
           </p>
           <div className="mt-3 flex items-baseline gap-2">
-            <span className="font-round text-2xl font-bold">第 {week} / 12 周</span>
+            <span className="font-round text-2xl font-bold">第 <CountUp value={week} /> / 12 周</span>
             <span className="text-sm font-bold text-[var(--dim)]">
               {pet.planDayIndex < 0 ? "蓄势待发" : `已打卡 ${pet.totalCheckins} 天`}
             </span>
@@ -654,7 +655,7 @@ function Home({ state, go }: { state: State; go: (p: Page) => void }) {
           </button>
         ))}
       </div>
-      <div className="card mt-3 p-5">
+      <div className="card fx-gradient mt-3 p-5">
         <div className="text-[13px] font-extrabold text-[var(--red)]">{road.when}</div>
         <h3 className="mt-1 font-display text-[22px]">{road.title} · {road.sub}</h3>
         <div className="mt-3 grid gap-4 sm:grid-cols-2">
@@ -684,13 +685,13 @@ function Home({ state, go }: { state: State; go: (p: Page) => void }) {
           ["1", "跟敲理解", "跟着教程写，但每写一段先猜它要做什么、输出是什么，再运行验证。猜错的地方，就是没真懂的地方。", "先预测，再运行"],
           ["2", "关掉重写", "关掉视频和原代码，只看需求，从空白文件重新实现。卡住超过 20 分钟，才看一个提示，不抄完整答案。", "空白文件见真章"],
           ["3", "改变需求", "给原功能加一个变化：参数校验、异常处理、保存到数据库……能改出来，才说明开始掌握。", "能变通，才算会"],
-        ] as const).map(([n, t, d, tag]) => (
-          <div key={n} className="card p-4">
+        ] as const).map(([n, t, d, tag], i) => (
+          <Reveal key={n} index={i}><div className="card h-full p-4">
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--red)] font-round text-lg font-bold text-white">{n}</span>
             <h3 className="mt-2 font-display text-xl">{t}</h3>
             <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{d}</p>
             <span className="chip mt-2.5">{tag}</span>
-          </div>
+          </div></Reveal>
         ))}
       </div>
 
@@ -724,12 +725,12 @@ function Home({ state, go }: { state: State; go: (p: Page) => void }) {
           ["1 月 10 日", "两周验收", "AI 小应用能演示、代码上 GitHub、README 完整，C++ 约 12 道题。"],
           ["第 7–9 周", "RAG 主项目", "知识库问答：上传文档、提问、带引用回答，练效果评估。"],
           ["3 月 21 日", "简历与投递", "两个项目写进简历，开始投递 AI 应用开发相关实习。"],
-        ] as const).map(([when, t, d]) => (
-          <div key={t} className="card p-4">
+        ] as const).map(([when, t, d], i) => (
+          <Reveal key={t} index={i}><div className={`card h-full p-4 ${i === 0 ? "fx-gradient" : ""}`}>
             <span className="text-[13px] font-extrabold text-[var(--red)]">{when}</span>
             <h3 className="mt-1 font-display text-xl">{t}</h3>
             <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{d}</p>
-          </div>
+          </div></Reveal>
         ))}
       </div>
     </div>
@@ -1953,13 +1954,13 @@ function AnalyticsCard() {
         {q.data && (
           <>
             <div className="flex flex-wrap items-baseline gap-2">
-              <span className="font-display text-[34px]">{q.data.total}</span>
+              <span className="font-display text-[34px]"><CountUp value={q.data.total} /></span>
               <span className="font-extrabold text-[var(--dim)]">总访问量</span>
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {Object.entries(q.data.pages).map(([k, v]) => (
                 <div key={k} className="rounded-2xl bg-[var(--surface2)] px-3.5 py-2.5 text-center">
-                  <div className="font-display text-xl">{v}</div>
+                  <div className="font-display text-xl"><CountUp value={v} /></div>
                   <div className="text-[12px] font-extrabold text-[var(--dim)]">{labels[k] ?? k}</div>
                 </div>
               ))}
