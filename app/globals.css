@@ -51,6 +51,11 @@
   background: var(--surface); border: 1.5px solid var(--border);
   border-radius: var(--radius); box-shadow: var(--shadow-sm);
 }
+button.card, a.card { transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+button.card:hover, a.card:hover {
+  transform: translateY(-2px); border-color: var(--ice);
+  box-shadow: 0 12px 28px rgba(34,49,64,.12);
+}
 .chip {
   display: inline-flex; align-items: center; gap: 4px;
   background: var(--ice-soft); color: var(--navy);

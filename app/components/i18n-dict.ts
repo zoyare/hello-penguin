@@ -798,8 +798,6 @@ export const DICT: Record<string, string> = {
 "SQL 与数据库": "SQL & databases",
 "接下来 · 第 3–4 周": "Next · weeks 3–4",
 "接下来 · 第 7–9 周主项目": "Next · weeks 7–9 main project",
-"📣 公众号 · 探索AI新视界": "📣 WeChat official account · 探索AI新视界",
-"在微信里搜这个名字，学习记录也会同步更新": "Search this name in WeChat — learning notes are mirrored there",
 "HTTP、REST API、JSON": "HTTP, REST APIs, JSON",
 "每周学习海报": "Weekly study poster",
 "本周学习海报": "This week's study poster",

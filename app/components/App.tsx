@@ -294,9 +294,12 @@ function Snow() {
 
 function SectionTitle({ title, sub }: { title: string; sub?: string }) {
   return (
-    <div className="mb-4 mt-10">
-      <h2 className="font-display text-[26px] leading-tight">{title}</h2>
-      {sub && <p className="mt-1 font-bold text-[var(--dim)]">{sub}</p>}
+    <div className="mb-4 mt-10 flex items-start gap-3">
+      <span aria-hidden className="mt-1.5 h-7 w-1.5 shrink-0 rounded-full bg-gradient-to-b from-[var(--amber)] to-[var(--red)]" />
+      <div className="min-w-0">
+        <h2 className="font-display text-[26px] leading-tight">{title}</h2>
+        {sub && <p className="mt-1 font-bold leading-relaxed text-[var(--dim)]">{sub}</p>}
+      </div>
     </div>
   );
 }
@@ -2096,10 +2099,6 @@ function About({ state }: { state: State }) {
           <div className="card p-5">
             <h3 className="font-display text-[22px]">联系我</h3>
             <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">实习机会、项目交流，或者单纯想聊聊企鹅，都欢迎。</p>
-            <div className="mt-3 rounded-2xl bg-[var(--surface2)] px-3.5 py-2.5 font-bold">
-              📣 公众号 · 探索AI新视界
-              <span className="block text-[12px] font-extrabold text-[var(--dim)]">在微信里搜这个名字，学习记录也会同步更新</span>
-            </div>
             <div className="mt-3">
               <ContactButtons />
               <a href="/resume-zoyare.pdf" download="resume-zoyare.pdf"
