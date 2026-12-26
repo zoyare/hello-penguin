@@ -46,7 +46,9 @@ test("2 进度：12 周条形按真实打卡/日志，未来周为 0", () => {
   assert.equal(overallProgress(weeks),4);
 });
 test("2 雷达：无记录全低、相关日志涨对应轴且封顶 100", () => {
-  const empty=skillRadar({logs:[]}); assert.ok(empty.every(x=>x.value===0));
+  const empty=skillRadar({logs:[{tags:"",title:"小企鹅的诞生",body:"出生啦"}],stats:{quizCorrect:9,focusCount:9},badges:[{unlocked:true}],totalCheckins:2});
+  assert.deepEqual(empty.map(x=>x.label),["Python","FastAPI","AI·RAG","数据库","C++ 算法","工程化"]);
+  assert.ok(empty.every(x=>x.value===0),"无关日志/徽章/打卡不预填");
   const many=skillRadar({logs:Array.from({length:30},()=>({tags:"Python,FastAPI",title:"Python FastAPI",body:"RAG 大模型 C++ 算法 Git 复盘"})),stats:{quizCorrect:9,focusCount:9},totalCheckins:50});
   assert.ok(many.every(x=>x.value<=100)); assert.ok(many.find(x=>x.label==="Python").value>50);
   const app=readFileSync(new URL("../app/components/App.tsx",import.meta.url),"utf8");

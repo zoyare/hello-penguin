@@ -31,15 +31,14 @@ export function skillRadar(input: {
 }): SkillAxis[] {
   const text = input.logs.map((l) => `${l.tags} ${l.title ?? ""} ${l.body ?? ""}`).join("\n").toLowerCase();
   const hits = (words: string[]) => words.reduce((n, w) => n + (text.split(w).length - 1), 0);
-  const logCount = input.logs.length;
-  const resolved = (input.mistakes ?? []).filter((m) => m.status === "resolved").length;
-  const unlocked = (input.badges ?? []).filter((b) => b.unlocked).length;
+  // 两版统一口径：六维固定，只按对应主题的真实日志关键词计活动量；
+  // 不用日志总数、徽章、打卡等无关活动预填任何一维，无相关日志就是 0。
   return [
-    { label: "Python", value: cap(hits(["python"]) * 14 + logCount * 2), basis: "Python 相关日志" },
+    { label: "Python", value: cap(hits(["python"]) * 14), basis: "Python 相关日志" },
     { label: "FastAPI", value: cap(hits(["fastapi"]) * 16), basis: "FastAPI 相关日志" },
-    { label: "AI / RAG", value: cap(hits(["rag", "大模型", "embedding", "prompt"]) * 12 + hits(["ai"]) * 4), basis: "AI/RAG 相关日志" },
-    { label: "C++ 算法", value: cap(hits(["c++", "算法", "二分", "哈希"]) * 13 + resolved * 6), basis: "算法日志 + 已解决卡点" },
-    { label: "工程化", value: cap(hits(["git", "github", "部署", "测试", "数据库", "sql"]) * 11 + unlocked * 3), basis: "工程日志 + 徽章" },
-    { label: "复盘自测", value: cap(hits(["复盘"]) * 14 + (input.stats?.quizCorrect ?? 0) * 8 + (input.stats?.focusCount ?? 0) * 4 + (input.totalCheckins ?? 0)), basis: "复盘日志 + 自测/专注/打卡" },
+    { label: "AI·RAG", value: cap(hits(["rag", "大模型", "embedding", "prompt"]) * 12), basis: "AI/RAG 相关日志" },
+    { label: "数据库", value: cap(hits(["数据库", "sql", "mysql", "postgresql", "supabase"]) * 14), basis: "数据库相关日志" },
+    { label: "C++ 算法", value: cap(hits(["c++", "算法", "二分", "哈希"]) * 13), basis: "C++ 算法相关日志" },
+    { label: "工程化", value: cap(hits(["git", "github", "部署", "测试", "工程化", "docker"]) * 11), basis: "工程化相关日志" },
   ];
 }

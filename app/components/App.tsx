@@ -1211,7 +1211,7 @@ function ProgressViz({ state }: { state: State }) {
         <h2 className="font-display text-[22px]">📈 学习进度</h2>
         <span className="text-sm font-bold text-[var(--dim)]">12 周总进度</span>
         <b className="font-round text-2xl text-[var(--red)]">{overall}%</b>
-        <span className="text-sm font-bold text-[var(--dim)]">{weeks.reduce((n, w) => n + w.checkins, 0)} / 84 天打卡</span>
+        <span className="text-sm font-bold text-[var(--dim)]">计划内 {weeks.reduce((n, w) => n + w.checkins, 0)} / 84 天 · 累计打卡 {state.pet.totalCheckins} 天 · 连续 {state.pet.streak} 天（开工前打卡不计入 84 天）</span>
       </div>
       <div className="mt-3 h-3 overflow-hidden rounded-full bg-[var(--surface2)]" role="progressbar" aria-valuenow={overall} aria-valuemin={0} aria-valuemax={100} aria-label="12 周总进度">
         <div className="h-full rounded-full bg-[var(--green)] transition-all" style={{ width: `${overall}%` }} />
@@ -1247,7 +1247,7 @@ function ProgressViz({ state }: { state: State }) {
             })}
           </svg>
           <p className="text-[12px] font-bold leading-relaxed text-[var(--dim)]">
-            雷达不是考试分数：按真实日志标签、打卡、自测、专注、徽章与已解决卡点估算活动量，写得越多涨得越快。
+            雷达不是考试分数：六维只按对应主题的真实日志关键词估算活动量，不预填；没有相关日志就是 0。
           </p>
         </div>
       </div>
@@ -1428,13 +1428,14 @@ function StudyLog({ state }: { state: State }) {
       <div className="card mt-5 p-5">
         <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
           <h2 className="font-display text-[22px]">12 周打卡热力图</h2>
-          <span><b className="font-round text-xl">{planDaysDone} 天</b> <span className="text-sm font-bold text-[var(--dim)]">已坚持</span></span>
+          <span><b className="font-round text-xl">{planDaysDone} 天</b> <span className="text-sm font-bold text-[var(--dim)]">计划内已打卡</span></span>
+          <span><b className="font-round text-xl">{pet.totalCheckins} 天</b> <span className="text-sm font-bold text-[var(--dim)]">累计打卡（连续 {pet.streak} 天，开工前不计入 84 天）</span></span>
           <span><b className="font-round text-xl">84 天</b> <span className="text-sm font-bold text-[var(--dim)]">计划周期</span></span>
           <span><b className="font-round text-xl">6 + 1</b> <span className="text-sm font-bold text-[var(--dim)]">每周学习 + 复盘</span></span>
           <span className="ml-auto text-sm font-bold text-[var(--dim)]">2026.12.28 — 2027.03.21</span>
         </div>
         <div className="mt-4 pb-1">
-          <div role="img" aria-label={`12 周打卡热力图，已坚持 ${planDaysDone} 天，累计打卡 ${pet.totalCheckins} 天`}
+          <div role="img" aria-label={`12 周打卡热力图，计划内已打卡 ${planDaysDone} 天，累计打卡 ${pet.totalCheckins} 天，连续 ${pet.streak} 天，开工前打卡不计入 84 天`}
             className="flex gap-1 sm:gap-1.5">
             {Array.from({ length: 12 }, (_, w) => (
               <div key={w} className="flex min-w-0 flex-1 flex-col gap-1 sm:gap-1.5">
