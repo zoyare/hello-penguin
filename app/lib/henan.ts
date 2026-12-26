@@ -8,6 +8,7 @@ export interface HenanMatch {
 export interface HenanPlayer {
   id: string; name: string; altName: string; position: string; number: string;
   nationality: string; born: string; height: string; weight: string; thumb: string;
+  appearances?: number | null; goals?: number | null; assists?: number | null; saves?: number | null;
 }
 export interface HenanData {
   team: string; next: HenanMatch[]; last: HenanMatch[]; players: HenanPlayer[];
@@ -61,6 +62,67 @@ export function normalizePlayers(raw: unknown): HenanPlayer[] {
     .slice(0, 40);
 }
 
+
+/* ---------- ESPN 球员卡数据源（与云端版一致：31 人含出场/进球/助攻） ---------- */
+const ESPN_BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer/chn.1";
+function statValue(stats: unknown, names: string[]): number | null {
+  const cats = (stats as Record<string,unknown>|null)?.splits as Record<string,unknown>|undefined;
+  const groups = Array.isArray(cats?.categories) ? cats.categories : Array.isArray(stats) ? stats : [];
+  for (const g of groups as Record<string,unknown>[]) {
+    const list = Array.isArray(g?.stats) ? g.stats : [];
+    for (const st of list as Record<string,unknown>[]) {
+      if (names.includes(str(st.name)) || names.includes(str(st.abbreviation))) {
+        const v = Number(st.value ?? st.displayValue);
+        if (Number.isFinite(v)) return v;
+      }
+    }
+  }
+  return null;
+}
+export function normalizeEspnPlayers(raw: unknown): HenanPlayer[] {
+  const athletes = (raw as Record<string,unknown>|null)?.athletes;
+  const flat: Record<string,unknown>[] = [];
+  if (Array.isArray(athletes)) for (const a of athletes) {
+    if (a && typeof a === "object" && Array.isArray((a as Record<string,unknown>).items)) flat.push(...((a as Record<string,unknown>).items as Record<string,unknown>[]));
+    else if (a && typeof a === "object") flat.push(a as Record<string,unknown>);
+  }
+  return flat.map((a) => {
+    const pos = (a.position ?? {}) as Record<string,unknown>;
+    const head = (a.headshot ?? {}) as Record<string,unknown>;
+    const stats = a.statistics ?? a.stats;
+    return {
+      id: `espn-${str(a.id)}`, name: str(a.displayName) || str(a.fullName), altName: "",
+      position: str(pos.name) || str(pos.abbreviation), number: str(a.jersey),
+      nationality: str(a.citizenship), born: str(a.dateOfBirth).slice(0,10),
+      height: str(a.displayHeight), weight: str(a.displayWeight), thumb: str(head.href),
+      appearances: statValue(stats, ["appearances","gamesPlayed","GP","matches"]),
+      goals: statValue(stats, ["goals","totalGoals","G"]),
+      assists: statValue(stats, ["assists","goalAssists","A"]),
+      saves: statValue(stats, ["saves","SV"]),
+    };
+  }).filter((x) => x.id !== "espn-" && x.name)
+    .sort((a,b)=>(Number(a.number)||999)-(Number(b.number)||999)||a.name.localeCompare(b.name))
+    .slice(0,40);
+}
+export function findEspnTeamId(raw: unknown): string {
+  const sports = (raw as Record<string,unknown>|null)?.sports;
+  const leagues = Array.isArray(sports) ? (sports[0] as Record<string,unknown>)?.leagues : null;
+  const teams = Array.isArray(leagues) ? (leagues[0] as Record<string,unknown>)?.teams : null;
+  if (!Array.isArray(teams)) return "";
+  for (const t of teams as Record<string,unknown>[]) {
+    const team = (t.team ?? t) as Record<string,unknown>;
+    if (/henan/i.test(`${str(team.displayName)} ${str(team.name)} ${str(team.shortDisplayName)}`)) return str(team.id);
+  }
+  return "";
+}
+async function fetchEspnPlayers(fetchFn: FetchFn): Promise<HenanPlayer[]> {
+  const teamsRaw = await fetchJson(fetchFn, `${ESPN_BASE}/teams?limit=100`);
+  const id = findEspnTeamId(teamsRaw);
+  if (!id) return [];
+  const rosterRaw = await fetchJson(fetchFn, `${ESPN_BASE}/teams/${id}/roster`);
+  return normalizeEspnPlayers(rosterRaw);
+}
+
 let cache: { data: HenanData; at: number } | null = null;
 export function resetHenanCache(): void { cache = null; }
 
@@ -82,15 +144,18 @@ export async function getHenanData(opts: { fetchFn?: FetchFn; now?: number } = {
     const [nextRaw, lastRaw, playersRaw] = await Promise.all([
       fetchJson(fetchFn, `${API_BASE}/eventsnext.php?id=${TEAM_ID}`),
       fetchJson(fetchFn, `${API_BASE}/eventslast.php?id=${TEAM_ID}`),
-      fetchJson(fetchFn, `${API_BASE}/lookup_all_players.php?id=${TEAM_ID}`).catch(() => null),
+      fetchEspnPlayers(fetchFn).catch(() => [] as HenanPlayer[]),
     ]);
     const data: HenanData = {
       team: "河南足球俱乐部",
       next: normalizeMatches(nextRaw, "events"),
       last: normalizeMatches(lastRaw, "results"),
-      players: normalizePlayers(playersRaw),
+      players: playersRaw.length ? playersRaw : [],
       fetchedAt: new Date(now).toISOString(), source: "live", stale: false,
     };
+    if (!data.players.length) {
+      data.players = normalizePlayers(await fetchJson(fetchFn, `${API_BASE}/lookup_all_players.php?id=${TEAM_ID}`).catch(() => null));
+    }
     // 两边都空多半是接口异常（休赛期 next 可空，last 应有数据）
     if (!data.next.length && !data.last.length) throw new Error("henan empty");
     cache = { data, at: now };
@@ -116,7 +181,7 @@ export function henanSummaryText(data: HenanData): string {
   } else {
     lines.push("· 暂时没有公布的下一场比赛（可能是休赛期）");
   }
-  if (data.fetchedAt) lines.push(`数据更新于 ${data.fetchedAt.slice(0, 10)}${data.stale ? "（上次同步）" : ""}，来源 TheSportsDB。`);
+  if (data.fetchedAt) lines.push(`数据更新于 ${data.fetchedAt.slice(0, 10)}${data.stale ? "（上次同步）" : ""}，来源 ESPN / TheSportsDB。`);
   return lines.join("\n");
 }
 

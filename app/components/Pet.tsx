@@ -708,7 +708,7 @@ export function Pet({ state }: { state: State }) {
           role="dialog" aria-label="小企鹅宠物面板"
         >
           <div className="flex items-center gap-3 border-b border-[var(--border)] bg-[var(--surface2)] px-4 py-3">
-            <span className="relative block h-12 w-12 shrink-0"><img decoding="async" src={penguinSmall.src} alt="" className={`h-12 w-12 object-contain ${actionAnim ? `pet-act-${actionAnim}` : ""}`} /><OutfitOverlay outfit={pet.outfit} size={48} /></span>
+            <span className="relative block h-12 w-12 shrink-0"><img decoding="async" src={penguinSmall.src} alt="" className={`h-12 w-12 object-contain ${actionAnim ? `pet-act-${actionAnim}` : ""}`} /><OutfitOverlay outfit={pet.outfit} size={48} />{actionAnim && <span className="reaction-emoji absolute -right-2 -top-2 text-base" aria-hidden>{actionAnim.startsWith("feed") ? "😋" : "✨"}</span>}</span>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <span className="truncate px-1 font-display text-xl text-[var(--text)]">{pet.name === "小企鹅" ? "Pengu" : pet.name}</span>
@@ -1151,9 +1151,9 @@ function ChatPane({ state, say, onDirective, onCelebrate, onAnim }: {
         {typing && pending && (
           <div className="chat-msg-in flex items-start gap-2" role="status" aria-live="polite" aria-label="Pengu 正在思考" data-thinking-bubble>
             <img decoding="async" src={penguinSmall.src} alt="" className="chat-thinking-img h-10 w-10 shrink-0 object-contain" />
-            <div className="rounded-2xl rounded-tl-sm border-[1.5px] border-[var(--border)] bg-[var(--ice-soft)] px-3.5 py-2.5 text-sm font-extrabold text-[var(--navy)] shadow-[var(--shadow)]">
+            <div className="thinking-bubble relative rounded-2xl rounded-tl-sm bg-[var(--ice-soft)] px-3.5 py-2.5 text-sm font-extrabold text-[var(--navy)] shadow-[var(--shadow)]">
               {slow ? "网络有点慢，我还在想…" : pending.thinking}
-              <span className="typing-dot" /><span className="typing-dot" /><span className="typing-dot" />
+              <span className="thought-dot" /><span className="thought-dot" /><span className="thought-dot" /><span className="typing-dot" /><span className="typing-dot" /><span className="typing-dot" />
             </div>
           </div>
         )}

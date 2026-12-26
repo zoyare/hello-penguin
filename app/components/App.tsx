@@ -129,13 +129,27 @@ const NAV: { key: Page; label: string }[] = [
   { key: "about", label: "关于我" },
 ];
 
+const PAGE_HASH: Record<Page,string> = { home:"#/", projects:"#/projects", log:"#/log", about:"#/about" };
+function pageFromHash(): Page {
+  if (typeof window === "undefined") return "home";
+  const h = window.location.hash.replace(/^#\/?/, "");
+  return h === "projects" || h === "log" || h === "about" ? h : "home";
+}
 export function App() {
   const [page, setPage] = useState<Page>("home");
+  useEffect(() => {
+    setPage(pageFromHash());
+    const onHash = () => setPage(pageFromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
   const [lang, setLang] = useState<Lang>("zh");
   useEffect(() => {
     const l = savedLang();
     setLang(l);
     if (l === "en") applyLang("en");
+    const onInstall = (e: Event) => { e.preventDefault(); (window as unknown as { __hpInstallPrompt?: Event }).__hpInstallPrompt = e; };
+    window.addEventListener("beforeinstallprompt", onInstall);
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => { /* PWA 可选 */ });
     }
@@ -174,6 +188,7 @@ export function App() {
 
   const go = (p: Page) => {
     setPage(p);
+    try { window.history.replaceState(null, "", PAGE_HASH[p]); } catch { /* ignore */ }
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -181,24 +196,24 @@ export function App() {
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
       <a href="#main" className="skip-link">跳到主要内容</a>
       <Snow />
-      <header className="sticky top-0 z-30 border-b border-[var(--border)]/70 bg-[var(--bg)]/75 shadow-[0_6px_24px_-12px_rgba(43,58,74,0.25)] backdrop-blur-xl backdrop-saturate-150 pt-safe">
+      <header className="site-header backdrop-blur-xl backdrop-saturate-150 pt-safe">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-2.5 px-4 py-3 sm:px-6 md:flex-nowrap md:gap-6 md:py-3.5">
           {/* 左：logo + 站名 */}
           <button type="button" onClick={() => go("home")} aria-label="回到首页"
             className="group flex shrink-0 items-center gap-2.5 rounded-full py-0.5 pr-2 transition-transform active:scale-95">
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[var(--ice-soft)] shadow-[inset_0_0_0_1.5px_var(--border),0_4px_10px_-4px_rgba(43,58,74,0.35)] transition-transform duration-300 group-hover:-rotate-6 group-hover:scale-105"><img decoding="async" src={penguinSmall.src} alt="" className="h-9 w-9 object-contain" /></span>
+            <span className="logo-badge h-11 w-11 shrink-0"><img decoding="async" src={penguinSmall.src} alt="" className="h-9 w-9 object-contain" /></span>
             <span className="text-left leading-tight">
               <span className="block whitespace-nowrap font-display text-lg tracking-wide">Hello<span className="text-[var(--red)]">,</span> Penguin</span>
               <span className="hidden text-[11px] font-bold text-[var(--dim)] min-[420px]:block">zoyare 的个人网站</span>
             </span>
           </button>
           {/* 中：导航胶囊，全部在顶部；手机第二行四等分，桌面居中单行 */}
-          <nav className="order-3 grid w-full grid-cols-4 items-center gap-1 rounded-full bg-[var(--surface2)]/80 p-1 shadow-[inset_0_1px_3px_rgba(43,58,74,0.12),inset_0_0_0_1px_var(--border)] backdrop-blur md:order-none md:mx-auto md:flex md:w-auto" aria-label="主导航">
+          <nav className="nav-capsule order-3 grid w-full grid-cols-4 items-center gap-1 rounded-full p-1 md:order-none md:mx-auto md:flex md:w-auto" aria-label="主导航">
             {NAV.map((n) => (
               <button key={n.key} type="button" onClick={() => go(n.key)}
                 aria-current={page === n.key ? "page" : undefined}
-                className={`min-h-10 whitespace-nowrap rounded-full px-1 py-2 text-center text-[13px] font-extrabold tracking-wide transition-all duration-200 active:scale-95 sm:text-sm md:min-h-0 md:px-4 lg:px-5 ${
-                  page === n.key ? "bg-[var(--red)] text-white shadow-[0_6px_14px_-6px_rgba(214,69,65,0.65)]" : "text-[var(--dim)] hover:bg-[var(--surface)] hover:text-[var(--text)] hover:shadow-[0_3px_8px_-4px_rgba(43,58,74,0.3)]"}`}>
+                className={`nav-pill min-h-10 whitespace-nowrap rounded-full px-1 py-2 text-center text-[13px] font-extrabold tracking-wide active:scale-95 sm:text-sm md:min-h-0 md:px-4 lg:px-5 ${
+                  page === n.key ? "nav-pill-active" : "text-[var(--dim)] hover:bg-[var(--surface)] hover:text-[var(--text)]"}`}>
                 {n.label}
               </button>
             ))}
@@ -208,16 +223,16 @@ export function App() {
             <button type="button" onClick={cycleTheme}
               aria-label={theme === "auto" ? "深色模式：跟随系统，点击切换" : theme === "dark" ? "深色模式：夜空，点击切换" : "深色模式：浅色，点击切换"}
               title={theme === "auto" ? "跟随系统" : theme === "dark" ? "企鹅夜空" : "浅色"}
-              className="whitespace-nowrap rounded-full bg-[var(--surface2)]/80 px-3 py-2 text-sm font-extrabold text-[var(--dim)] shadow-[inset_0_0_0_1px_var(--border)] transition-all duration-200 hover:bg-[var(--surface)] hover:text-[var(--text)] active:scale-95">
+              className="nav-chip whitespace-nowrap rounded-full px-3 py-2 text-sm font-extrabold text-[var(--dim)] hover:text-[var(--text)] active:scale-95">
               {theme === "auto" ? "🌗" : theme === "dark" ? "🌙" : "☀️"}
             </button>
             <button type="button" onClick={toggleLang} aria-label="Switch language / 切换语言"
-              className="whitespace-nowrap rounded-full bg-[var(--surface2)]/80 px-3 py-2 text-sm font-extrabold text-[var(--dim)] shadow-[inset_0_0_0_1px_var(--border)] transition-all duration-200 hover:bg-[var(--surface)] hover:text-[var(--text)] active:scale-95">
+              className="lang-pill whitespace-nowrap rounded-full px-3 py-2 text-sm font-extrabold text-[var(--dim)] hover:text-[var(--text)] active:scale-95">
               {lang === "en" ? "中文" : "EN"}
             </button>
             <button type="button" onClick={() => setContactOpen(true)}
               aria-haspopup="dialog" aria-expanded={contactOpen}
-              className="whitespace-nowrap rounded-full bg-[var(--ice-soft)] px-4 py-2 text-sm font-extrabold text-[var(--navy)] shadow-[inset_0_0_0_1px_var(--border),0_4px_10px_-6px_rgba(43,58,74,0.4)] transition-all duration-200 hover:-translate-y-px hover:shadow-[inset_0_0_0_1px_var(--border),0_8px_16px_-8px_rgba(43,58,74,0.45)] active:scale-95">
+              className="nav-chip whitespace-nowrap rounded-full bg-[var(--ice-soft)] px-4 py-2 text-sm font-extrabold text-[var(--navy)] active:scale-95">
               联系我
             </button>
           </div>
@@ -395,7 +410,7 @@ function FestivalBanner({ today }: { today: string }) {
           <span key={i} style={{ left: `${6 + i * 13}%`, animationDelay: `${i * 0.45}s` }}>{d}</span>
         ))}
       </span>
-      <p className="relative font-display text-lg">{festival.emoji} {festival.name}彩蛋</p>
+      <p className="relative font-display text-lg"><span className="festival-accessory" aria-hidden>{festival.emoji}</span> {festival.name}彩蛋</p>
       <p className="relative mt-0.5 text-sm font-extrabold text-[var(--dim)]">{festival.line}</p>
     </div>
   );
@@ -413,6 +428,14 @@ function MoodDiary({ state }: { state: State }) {
   const delMut = useMutation({ mutationFn: (id: number) => api.deleteDiary({ id }),
     onSuccess: (r) => { setNotice(r.message); invalidate(); } });
   const diary = state.diary ?? [];
+  const autoTried = useRef(false);
+  useEffect(() => {
+    if (!state.isOwner || autoTried.current) return;
+    if (diary.some((d) => d.date === state.pet.today)) return;
+    autoTried.current = true;
+    genMut.mutate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.isOwner, state.pet.today]);
   return (
     <section className="card mt-5 p-5" aria-label="Pengu 心情日记">
       <div className="flex flex-wrap items-center gap-2">
@@ -612,8 +635,6 @@ function Home({ state, go }: { state: State; go: (p: Page) => void }) {
         </div>
       </div>
 
-      <CountdownCard state={state} />
-      <MoodDiary state={state} />
       <SectionTitle title="12 周路线图" sub="点任意一个阶段，看那几周学什么、产出什么" />
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="12 周路线图阶段">
         {ROAD.map((r, i) => (
@@ -648,6 +669,11 @@ function Home({ state, go }: { state: State; go: (p: Page) => void }) {
           </div>
         </div>
       </div>
+
+      <SectionTitle title="进度与倒计时" sub="真实打卡算出来的进度，不预填" />
+      <ProgressViz state={state} />
+      <CountdownCard state={state} />
+      <MoodDiary state={state} />
 
       <SectionTitle title="我的学习方法" sub="跟着教程敲完 ≠ 会写。所以每个知识点都过三遍" />
       <div className="grid gap-3 sm:grid-cols-3">
@@ -875,17 +901,6 @@ function Projects() {
 
       <GithubActivity />
 
-      <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {PROJECT_DETAILS.map((d) => (
-          <button key={d.id} type="button" onClick={() => setDetailId(d.id)}
-            className="card p-4 text-left transition-transform hover:-translate-y-0.5 active:scale-[0.98]">
-            <span className="chip">{d.status}</span>
-            <h3 className="mt-2 font-display text-xl">{d.emoji} {d.name}</h3>
-            <p className="mt-1 line-clamp-2 text-sm leading-relaxed text-[var(--dim)]">{d.intro}</p>
-            <span className="mt-2 inline-block text-sm font-extrabold text-[var(--red)]">查看详情 →</span>
-          </button>
-        ))}
-      </div>
 
       <div className="card mt-5 p-5">
         <span className="chip" style={{ background: "var(--amber-soft)" }}>正在孵化中 · 12 月 28 日开工</span>
@@ -945,6 +960,19 @@ function Projects() {
             {["Tool Calling", "Docker", "部署"].map((t) => <span key={t} className="chip">{t}</span>)}
           </div>
         </div>
+      </div>
+
+
+      <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {PROJECT_DETAILS.map((d) => (
+          <button key={d.id} type="button" onClick={() => setDetailId(d.id)}
+            className="card p-4 text-left transition-transform hover:-translate-y-0.5 active:scale-[0.98]">
+            <span className="chip">{d.status}</span>
+            <h3 className="mt-2 font-display text-xl">{d.emoji} {d.name}</h3>
+            <p className="mt-1 line-clamp-2 text-sm leading-relaxed text-[var(--dim)]">{d.intro}</p>
+            <span className="mt-2 inline-block text-sm font-extrabold text-[var(--red)]">查看详情 →</span>
+          </button>
+        ))}
       </div>
 
       <SectionTitle title="一只蛋的进化路线" sub="AI 学习任务管理器不一次做完——它随前两周的课程一天天长大，每一步都留一个能演示的版本。" />
@@ -1203,6 +1231,7 @@ function CourseWall({ state }: { state: State }) {
 
 function WeeklyReport({ state }: { state: State }) {
   const [open, setOpen] = useState(false);
+  useEffect(() => { if (state.isOwner) setOpen(true); }, [state.isOwner]);
   const [copied, setCopied] = useState(false);
   const report = weeklyReport({
     today: state.pet.today, checkins: state.checkins, logs: state.logs,
@@ -1292,8 +1321,6 @@ function StudyLog({ state }: { state: State }) {
       <p className="mt-1 max-w-2xl font-bold leading-relaxed text-[var(--dim)]">
         每天一篇：知识点、独立任务、验收标准。打卡热力图在最上面——坚持了多少天，一眼能看到。
       </p>
-      <WeeklyPoster state={state} />
-
       <div className="card mt-5 p-5">
         <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
           <h2 className="font-display text-[22px]">12 周打卡热力图</h2>
@@ -1338,9 +1365,10 @@ function StudyLog({ state }: { state: State }) {
         </div>
       </div>
 
-      <ProgressViz state={state} />
-      <CourseWall state={state} />
+      <WeeklyPoster state={state} />
       <WeeklyReport state={state} />
+      <CourseWall state={state} />
+      <Mistakes state={state} />
 
       <div className="mt-6 flex flex-wrap items-center gap-2">
         {["全部", "Python", "FastAPI", "AI", "C++ 算法", "复盘"].map((t) => (
@@ -1351,7 +1379,7 @@ function StudyLog({ state }: { state: State }) {
         ))}
         <span className="relative min-w-[150px] flex-1 sm:max-w-[240px]">
           <input type="search" aria-label="搜索学习日志" value={query} onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索笔记…"
+            placeholder="搜索学习日志：标题 / 标签 / 内容…"
             className="w-full rounded-full border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 pr-9 outline-none focus:border-[var(--red)]" />
           {query && (
             <button type="button" aria-label="清除搜索" onClick={() => setQuery("")}
@@ -1364,6 +1392,11 @@ function StudyLog({ state }: { state: State }) {
           className="rounded-full border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-sm font-extrabold text-[var(--dim)] active:scale-95">
           RSS 订阅
         </a>
+        <button type="button" aria-label="复制 RSS 订阅链接"
+          onClick={() => { void copyText(`${window.location.origin}/rss.xml`); }}
+          className="rounded-full border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-sm font-extrabold text-[var(--dim)] active:scale-95">
+          复制 RSS 链接
+        </button>
         {(query || tag !== "全部") && (
           <span role="status" className="text-sm font-bold text-[var(--dim)]">找到 {filtered.length} 篇</span>
         )}
@@ -1450,7 +1483,6 @@ function StudyLog({ state }: { state: State }) {
         </div>
       </div>
 
-      <Mistakes state={state} />
 
       <SectionTitle title="企鹅书架" sub="正在用的学习资源——教程当字典，不从头刷到尾" />
       <div className="grid gap-3 sm:grid-cols-2">
@@ -1727,7 +1759,7 @@ function HenanMatches({ today }: { today: string }) {
     <div className="px-5 py-3">
       {reminder && reminder.level !== "none" && (
         <p role="status" className="mb-3 rounded-2xl bg-[var(--red-soft)] px-3 py-2.5 text-sm font-extrabold text-[var(--red)]">
-          🔔 比赛日提醒：{reminder.text}
+          <span className="matchday-ball" aria-hidden>⚽</span> 比赛日提醒：{reminder.text}
         </p>
       )}
       {d && (
@@ -1761,14 +1793,14 @@ function HenanMatches({ today }: { today: string }) {
       {d?.fetchedAt && (
         <p className="mt-2 text-[12px] font-bold text-[var(--dim)]">
           数据更新于 {new Date(d.fetchedAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}
-          {d.stale ? "（上次同步）" : ""} · 来源 TheSportsDB
+          {d.stale ? "（上次同步）" : ""} · 来源 ESPN / TheSportsDB
         </p>
       )}
     </div>
   );
 }
 
-interface HenanPlayer { id: string; name: string; altName: string; position: string; number: string; nationality: string; born: string; height: string; weight: string; thumb: string }
+interface HenanPlayer { id: string; name: string; altName: string; position: string; number: string; nationality: string; born: string; height: string; weight: string; thumb: string; appearances?: number | null; goals?: number | null; assists?: number | null; saves?: number | null }
 function PlayerCards({ state }: { state: State }) {
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState("全部");
@@ -1797,7 +1829,7 @@ function PlayerCards({ state }: { state: State }) {
       <div className="flex flex-wrap items-baseline gap-x-3">
         <h2 className="font-display text-[22px]">🃏 河南队球员卡</h2>
         <span className="text-sm font-bold text-[var(--dim)]">
-          数据源 TheSportsDB 收录 {players.length} 人（可能不完整/滞后，不编造）· 已收藏 {favorites.size} 张
+          数据源 ESPN 收录 {players.length} 人（含出场/进球/助攻，不编造）· 已收藏 {favorites.size} 张
         </span>
       </div>
       {notice && <p role="status" className="mt-2 font-bold text-[var(--red)]">{notice}</p>}
@@ -1837,6 +1869,14 @@ function PlayerCards({ state }: { state: State }) {
                       <small className="block font-bold text-[var(--dim)]">
                         {[player.born && `生于 ${player.born}`, player.height, player.weight].filter(Boolean).join(" · ") || "资料未收录"}
                       </small>
+                      {(player.appearances != null || player.goals != null || player.assists != null || player.saves != null) && (
+                        <small className="mt-1 flex flex-wrap gap-1">
+                          {player.appearances != null && <span className="chip">出场 {player.appearances}</span>}
+                          {player.goals != null && <span className="chip">进球 {player.goals}</span>}
+                          {player.assists != null && <span className="chip">助攻 {player.assists}</span>}
+                          {player.saves != null && <span className="chip">扑救 {player.saves}</span>}
+                        </small>
+                      )}
                     </div>
                     <button type="button" disabled={favMut.isPending || !state.isOwner}
                       aria-label={collected ? `取消收藏 ${player.name}` : `收藏 ${player.name}`}
@@ -2042,28 +2082,12 @@ function About({ state }: { state: State }) {
         </div>
       </div>
 
-      <SectionTitle title="成就徽章" sub="打卡、写日志、专注、自测一点点攒出来的证据" />
+      <PlayerCards state={state} />
+
+      <SectionTitle title="成就徽章墙" sub="打卡、写日志、专注、自测一点点攒出来的证据" />
       <div className="card p-5">
         <BadgeWall badges={state.badges ?? []} />
       </div>
-
-      {state.isOwner && <AnalyticsCard />}
-
-      {state.isOwner && (
-        <div className="card mt-3 flex flex-wrap items-center gap-3 p-5">
-          <div className="min-w-0 flex-1">
-            <h3 className="font-display text-[22px]">数据备份</h3>
-            <p className="text-sm font-bold text-[var(--dim)]">导出日志、错题卡点、打卡记录为 JSON，只有主人能下载。</p>
-          </div>
-          <a href="/api/export" download className="btn-red !px-5 !py-2.5 text-sm active:scale-95">
-            导出数据备份
-          </a>
-        </div>
-      )}
-
-      <PlayerCards state={state} />
-
-      <MessageBoard state={state} />
 
       <SectionTitle title="技能树" sub="三档分开，不夸大——点会随学习进度往右移" />
       <div className="grid gap-3 sm:grid-cols-3">
@@ -2150,6 +2174,38 @@ function About({ state }: { state: State }) {
           </div>
         ))}
       </div>
+      <MessageBoard state={state} />
+
+      {state.isOwner && <AnalyticsCard />}
+
+      {state.isOwner && (
+        <div className="card mt-3 flex flex-wrap items-center gap-3 p-5">
+          <div className="min-w-0 flex-1">
+            <h3 className="font-display text-[22px]">数据备份</h3>
+            <p className="text-sm font-bold text-[var(--dim)]">导出日志、错题卡点、打卡记录为 JSON + Markdown，只有主人能下载。</p>
+          </div>
+          <span className="flex gap-2">
+            <a href="/api/export" download className="btn-red !px-5 !py-2.5 text-sm active:scale-95">导出 JSON</a>
+            <a href="/api/export?format=md" download className="btn-ghost !px-5 !py-2.5 text-sm active:scale-95">导出 Markdown</a>
+          </span>
+        </div>
+      )}
+
+      <div className="card mt-5 flex flex-wrap items-center gap-3 p-5">
+        <div className="min-w-0 flex-1">
+          <h3 className="font-display text-[22px]">📲 添加到主屏幕</h3>
+          <p className="text-sm font-bold text-[var(--dim)]">把 Hello, Penguin 装到手机主屏幕，像 App 一样打开 Pengu，离线也能看。</p>
+        </div>
+        <button type="button" className="btn-red !px-5 !py-2.5 text-sm active:scale-95"
+          onClick={async () => {
+            const w = window as unknown as { __hpInstallPrompt?: { prompt: () => Promise<void> } };
+            if (w.__hpInstallPrompt) { await w.__hpInstallPrompt.prompt(); }
+            else alert("在浏览器菜单里选「添加到主屏幕」即可安装 Hello, Penguin 🐧");
+          }}>
+          添加到主屏幕
+        </button>
+      </div>
+
     </div>
   );
 }

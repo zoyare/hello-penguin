@@ -73,7 +73,7 @@ export interface HeartsState {
 }
 export const HEART_DEVICE_DAILY_CAP = 5;
 export const HEART_INTERVAL_MS = 2000;
-export const HEART_GLOBAL_DAILY_CAP = 500;
+export const HEART_GLOBAL_DAILY_CAP = 5000;
 export function normalizeHearts(raw: unknown): HeartsState {
   const r = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
   const byDate: Record<string, number> = {};

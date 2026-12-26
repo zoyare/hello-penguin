@@ -109,7 +109,7 @@ test("5 爱心：设备每日5颗/间隔2秒/全站上限，计数真实累加",
   assert.equal(sixth.ok, false); assert.equal(sixth.total, 5); assert.equal(sixth.remaining, 0);
   assert.equal(applyGiveHeart(s, "b".repeat(32), "2026-12-26", t0 + 31000).total, 6, "别的设备可送");
   assert.equal(applyGiveHeart(s, "not-a-hash", "2026-12-26", t0 + 32000).ok, false);
-  const full = seed(); full.hearts = { total: 500, byDate: { "2026-12-26": 500 }, devices: {} };
+  const full = seed(); full.hearts = { total: 5000, byDate: { "2026-12-26": 5000 }, devices: {} };
   assert.equal(applyGiveHeart(full, hash, "2026-12-26", t0).ok, false, "全站上限");
   assert.deepEqual(normalizeHearts({ total: "x", byDate: { bad: 3 }, devices: { raw: {} } }), { total: 0, byDate: {}, devices: {} });
   const route = readFileSync(new URL("../app/api/hearts/route.ts", import.meta.url), "utf8");

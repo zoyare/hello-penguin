@@ -31,6 +31,22 @@ export async function GET(req: Request): Promise<Response> {
     messages: state.messages,
     stats: state.stats,
   };
+  if (new URL(req.url).searchParams.get("format") === "md") {
+    const md = [
+      "# Hello, Penguin 数据备份", "", `导出时间：${payload.exportedAt}`, "",
+      `## Pengu`, `- 等级 Lv.${payload.pet.level} · 金币 ${payload.pet.coins} · 累计打卡 ${payload.pet.totalCheckins} 天`, "",
+      "## 打卡", ...(payload.checkins.length ? payload.checkins.map((d: string) => `- ${d}`) : ["- 暂无"]), "",
+      "## 学习日志",
+      ...(payload.logs.length ? payload.logs.flatMap((l: {date:string;title:string;tags:string;body:string}) => [`### ${l.date}《${l.title}》`, l.tags ? `标签：${l.tags}` : "", "", l.body, ""]) : ["暂无日志。"]),
+      "## 错题卡点",
+      ...(payload.mistakes.length ? payload.mistakes.map((m: {title:string;status:string}) => `- [${m.status === "open" ? " " : "x"}] ${m.title}`) : ["- 暂无"]),
+    ].join("\n");
+    return new Response(md, { headers: {
+      "Content-Type": "text/markdown; charset=utf-8",
+      "Content-Disposition": `attachment; filename="hello-penguin-backup-${today}.md"`,
+      "Cache-Control": "no-store",
+    }});
+  }
   return new Response(JSON.stringify(payload, null, 2), {
     headers: {
       "Content-Type": "application/json; charset=utf-8",

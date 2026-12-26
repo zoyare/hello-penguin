@@ -83,6 +83,6 @@ test("7 球员卡：真实字段解析排序、收藏切换、坏数据过滤", 
   assert.equal(applyToggleFavoritePlayer(s, "2").collected, false);
   assert.equal(applyToggleFavoritePlayer(s, "bad id!").ok, false);
   const app = readFileSync(new URL("../app/components/App.tsx", import.meta.url), "utf8");
-  assert.match(app, /河南队球员卡/); assert.match(app, /可能不完整\/滞后，不编造/);
+  assert.match(app, /河南队球员卡/); assert.match(app, /数据源 ESPN 收录/);
 });
 console.log(`features5 cumulative: ${passed} passed`);
