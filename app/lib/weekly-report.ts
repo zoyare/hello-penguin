@@ -57,6 +57,6 @@ export function weeklyReport(input: WeeklyReportInput): string {
     : "- 先把打卡稳住：每天完成独立任务 + 一道 C++ 算法题，卡住 20 分钟只求一个提示。");
   if (openMistakes.length) lines.push(`- 优先复习卡点「${openMistakes[0].title}」，解决后在卡点本标记。`);
   lines.push("- 每篇日志写清知识点、易错点和自测问题，方便 Pengu 复习提问。");
-  lines.push("", "---", "Hello, Penguin · https://hello-penguin.vercel.app");
+  lines.push("", "---", "Hello, Penguin · https://www.hellopengu.bond");
   return lines.join("\n");
 }

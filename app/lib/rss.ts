@@ -6,7 +6,7 @@ export function escapeXml(s: string): string {
     .replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
 
-export function buildRss(logs: RssLog[], siteUrl = "https://hello-penguin.vercel.app"): string {
+export function buildRss(logs: RssLog[], siteUrl = "https://www.hellopengu.bond"): string {
   const sorted = [...logs].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id));
   const items = sorted.map((l) => {
     const pub = new Date(`${l.date}T12:00:00+08:00`).toUTCString();

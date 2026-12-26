@@ -197,14 +197,14 @@ export function App() {
       <a href="#main" className="skip-link">跳到主要内容</a>
       <Snow />
       <header className="site-header backdrop-blur-xl backdrop-saturate-150 pt-safe">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-2.5 px-4 py-3 sm:px-6 md:flex-nowrap md:gap-6 md:py-3.5">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-2 sm:px-6 md:gap-x-3 md:flex-nowrap md:gap-6 md:py-3.5">
           {/* 左：logo + 站名 */}
           <button type="button" onClick={() => go("home")} aria-label="回到首页"
             className="group flex shrink-0 items-center gap-2.5 rounded-full py-0.5 pr-2 transition-transform active:scale-95">
-            <span className="logo-badge h-11 w-11 shrink-0"><img decoding="async" src={penguinSmall.src} alt="" className="h-9 w-9 object-contain" /></span>
+            <span className="logo-badge h-9 w-9 shrink-0 md:h-11 md:w-11"><img decoding="async" src={penguinSmall.src} alt="" className="h-7 w-7 object-contain md:h-9 md:w-9" /></span>
             <span className="text-left leading-tight">
-              <span className="block whitespace-nowrap font-display text-lg tracking-wide">Hello<span className="text-[var(--red)]">,</span> Penguin</span>
-              <span className="hidden text-[11px] font-bold text-[var(--dim)] min-[420px]:block">zoyare 的个人网站</span>
+              <span className="block whitespace-nowrap font-display text-base tracking-wide md:text-lg">Hello<span className="text-[var(--red)]">,</span> Penguin</span>
+              <span className="hidden text-[11px] font-bold text-[var(--dim)] md:block">zoyare 的个人网站</span>
             </span>
           </button>
           {/* 中：导航胶囊，全部在顶部；手机第二行四等分，桌面居中单行 */}
@@ -212,27 +212,27 @@ export function App() {
             {NAV.map((n) => (
               <button key={n.key} type="button" onClick={() => go(n.key)}
                 aria-current={page === n.key ? "page" : undefined}
-                className={`nav-pill min-h-10 whitespace-nowrap rounded-full px-1 py-2 text-center text-[13px] font-extrabold tracking-wide active:scale-95 sm:text-sm md:min-h-0 md:px-4 lg:px-5 ${
+                className={`nav-pill min-h-8 whitespace-nowrap rounded-full px-1 py-1.5 md:min-h-10 md:py-2 text-center text-[13px] font-extrabold tracking-wide active:scale-95 sm:text-sm md:min-h-0 md:px-4 lg:px-5 ${
                   page === n.key ? "nav-pill-active" : "text-[var(--dim)] hover:bg-[var(--surface)] hover:text-[var(--text)]"}`}>
                 {n.label}
               </button>
             ))}
           </nav>
           {/* 右：语言 + 联系，与导航分组分隔 */}
-          <div className="ml-auto flex shrink-0 items-center gap-2 md:ml-0 md:border-l md:border-[var(--border)] md:pl-5">
+          <div className="ml-auto flex shrink-0 items-center gap-1.5 md:ml-0 md:gap-2 md:border-l md:border-[var(--border)] md:pl-5">
             <button type="button" onClick={cycleTheme}
               aria-label={theme === "auto" ? "深色模式：跟随系统，点击切换" : theme === "dark" ? "深色模式：夜空，点击切换" : "深色模式：浅色，点击切换"}
               title={theme === "auto" ? "跟随系统" : theme === "dark" ? "企鹅夜空" : "浅色"}
-              className="nav-chip whitespace-nowrap rounded-full px-3 py-2 text-sm font-extrabold text-[var(--dim)] hover:text-[var(--text)] active:scale-95">
+              className="nav-chip whitespace-nowrap rounded-full px-2.5 py-1.5 text-[13px] md:px-3 md:py-2 md:text-sm font-extrabold text-[var(--dim)] hover:text-[var(--text)] active:scale-95">
               {theme === "auto" ? "🌗" : theme === "dark" ? "🌙" : "☀️"}
             </button>
             <button type="button" onClick={toggleLang} aria-label="Switch language / 切换语言"
-              className="lang-pill whitespace-nowrap rounded-full px-3 py-2 text-sm font-extrabold text-[var(--dim)] hover:text-[var(--text)] active:scale-95">
+              className="lang-pill whitespace-nowrap rounded-full px-2.5 py-1.5 text-[13px] md:px-3 md:py-2 md:text-sm font-extrabold text-[var(--dim)] hover:text-[var(--text)] active:scale-95">
               {lang === "en" ? "中文" : "EN"}
             </button>
             <button type="button" onClick={() => setContactOpen(true)}
               aria-haspopup="dialog" aria-expanded={contactOpen}
-              className="nav-chip whitespace-nowrap rounded-full bg-[var(--ice-soft)] px-4 py-2 text-sm font-extrabold text-[var(--navy)] active:scale-95">
+              className="nav-chip whitespace-nowrap rounded-full bg-[var(--ice-soft)] px-3 py-1.5 text-[13px] md:px-4 md:py-2 md:text-sm font-extrabold text-[var(--navy)] active:scale-95">
               联系我
             </button>
           </div>
@@ -844,7 +844,7 @@ const PROJECT_DETAILS = [
   { id: "hello-penguin", name: "Hello, Penguin", status: "已上线", emoji: "🐧",
     intro: "我的个人网站 + 宠物小企鹅 Pengu：学习日志、打卡热力图、成就徽章、错题卡点本、河南队赛程、访客留言板，Pengu 是能读我笔记的知识库小助手。云端版与正式版共用 Supabase 一份数据，访客只读、主人 PIN 解锁。",
     stack: ["Next.js", "React", "TypeScript", "Tailwind CSS", "Supabase", "Vercel", "DeepSeek API"],
-    links: [["正式版网站", "https://hello-penguin.vercel.app"], ["GitHub 仓库", "https://github.com/zoyare/hello-penguin"]],
+    links: [["正式版网站", "https://www.hellopengu.bond"], ["GitHub 仓库", "https://github.com/zoyare/hello-penguin"]],
     highlights: ["乐观更新：喂食陪玩点击即时反馈，失败自动回滚", "安全版数据层：服务端密钥、RLS、每日快照备份", "PWA + SEO + 中英文 + 访问统计"] },
   { id: "dsh-chinese", name: "dsh-chinese", status: "开源维护中", emoji: "🛠️",
     intro: "GitHub 开源项目，带自动化 CI/CD 流水线，持续维护更新。",

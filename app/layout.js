@@ -1,6 +1,6 @@
 import "./globals.css";
 
-const SITE = "https://hello-penguin.vercel.app";
+const SITE = "https://www.hellopengu.bond";
 export const metadata = {
   metadataBase: new URL(SITE),
   title: { default: "Hello, Penguin · zoyare", template: "%s · Hello, Penguin" },
