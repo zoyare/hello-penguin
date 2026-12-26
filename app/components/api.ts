@@ -88,6 +88,13 @@ export const api = {
   equipOutfit: (args: { slot: string; item: string }) => action<ActionResult>("equipOutfit", args),
   addCountdown: (args: { title: string; date: string; note?: string }) => action<{ ok: boolean; message: string }>("addCountdown", args),
   deleteCountdown: (args: { id: string }) => action<{ ok: boolean; message: string }>("deleteCountdown", args),
+  generateDiary: () => action<{ ok: boolean; message: string }>("generateDiary", {}),
+  editDiary: (args: { id: number; text: string }) => action<{ ok: boolean; message: string }>("editDiary", args),
+  deleteDiary: (args: { id: number }) => action<{ ok: boolean; message: string }>("deleteDiary", args),
+  saveCourse: (args: { id?: number; title: string; provider: string; progress: number; status: string; note: string }) =>
+    action<{ ok: boolean; message: string }>("saveCourse", args),
+  deleteCourse: (args: { id: number }) => action<{ ok: boolean; message: string }>("deleteCourse", args),
+  toggleFavoritePlayer: (args: { id: string }) => action<{ ok: boolean; message: string; collected: boolean }>("toggleFavoritePlayer", args),
   setReminder: (args: { time: string }) => action<ActionResult>("setReminder", args),
   markReminded: (_args: Record<string, never>) => action<{ ok: boolean }>("markReminded"),
   focusComplete: (args: { minutes: number }) => action<ActionResult>("focusComplete", args),

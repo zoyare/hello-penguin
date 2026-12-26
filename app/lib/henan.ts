@@ -5,8 +5,12 @@ export interface HenanMatch {
   homeScore: number | null; awayScore: number | null;
   date: string; timeLocal: string; league: string; venue: string; status: string;
 }
+export interface HenanPlayer {
+  id: string; name: string; altName: string; position: string; number: string;
+  nationality: string; born: string; height: string; weight: string; thumb: string;
+}
 export interface HenanData {
-  team: string; next: HenanMatch[]; last: HenanMatch[];
+  team: string; next: HenanMatch[]; last: HenanMatch[]; players: HenanPlayer[];
   fetchedAt: string; source: "live" | "cache" | "static"; stale: boolean;
 }
 export const HENAN_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
@@ -14,7 +18,7 @@ const TEAM_ID = "134637"; // Henan FC
 const API_BASE = "https://www.thesportsdb.com/api/v1/json/123";
 
 export const STATIC_HENAN: HenanData = {
-  team: "河南足球俱乐部", next: [], last: [],
+  team: "河南足球俱乐部", next: [], last: [], players: [],
   fetchedAt: "", source: "static", stale: true,
 };
 
@@ -41,6 +45,22 @@ export function normalizeMatches(raw: unknown, key: "events" | "results"): Henan
     .slice(0, 5);
 }
 
+export function normalizePlayers(raw: unknown): HenanPlayer[] {
+  const list = (raw as Record<string, unknown> | null)?.player;
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((e): e is Record<string, unknown> => !!e && typeof e === "object")
+    .map((e) => ({
+      id: str(e.idPlayer), name: str(e.strPlayer).trim(), altName: str(e.strPlayerAlternate).trim(),
+      position: str(e.strPosition), number: str(e.strNumber),
+      nationality: str(e.strNationality), born: str(e.dateBorn),
+      height: str(e.strHeight), weight: str(e.strWeight), thumb: str(e.strThumb),
+    }))
+    .filter((x) => x.id && x.name)
+    .sort((a, b) => (Number(a.number) || 999) - (Number(b.number) || 999) || a.name.localeCompare(b.name))
+    .slice(0, 40);
+}
+
 let cache: { data: HenanData; at: number } | null = null;
 export function resetHenanCache(): void { cache = null; }
 
@@ -59,14 +79,16 @@ export async function getHenanData(opts: { fetchFn?: FetchFn; now?: number } = {
   const now = opts.now ?? Date.now();
   if (cache && now - cache.at < HENAN_CACHE_TTL_MS) return { ...cache.data, source: "cache", stale: false };
   try {
-    const [nextRaw, lastRaw] = await Promise.all([
+    const [nextRaw, lastRaw, playersRaw] = await Promise.all([
       fetchJson(fetchFn, `${API_BASE}/eventsnext.php?id=${TEAM_ID}`),
       fetchJson(fetchFn, `${API_BASE}/eventslast.php?id=${TEAM_ID}`),
+      fetchJson(fetchFn, `${API_BASE}/lookup_all_players.php?id=${TEAM_ID}`).catch(() => null),
     ]);
     const data: HenanData = {
       team: "河南足球俱乐部",
       next: normalizeMatches(nextRaw, "events"),
       last: normalizeMatches(lastRaw, "results"),
+      players: normalizePlayers(playersRaw),
       fetchedAt: new Date(now).toISOString(), source: "live", stale: false,
     };
     // 两边都空多半是接口异常（休赛期 next 可空，last 应有数据）

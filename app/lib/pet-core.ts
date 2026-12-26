@@ -174,6 +174,9 @@ export interface Store {
   outfit?: OutfitState;
   hearts?: HeartsState;
   countdowns?: CountdownItem[]; nextCountdownId?: number;
+  diary?: DiaryEntry[]; nextDiaryId?: number;
+  courses?: CourseRow[]; nextCourseId?: number;
+  favoritePlayers?: string[];
 }
 
 export interface PetView {
@@ -207,6 +210,9 @@ export interface State {
   /** 访客爱心计数（不含设备哈希）。 */
   hearts: { total: number; today: number };
   countdowns: CountdownItem[];
+  diary: DiaryEntry[];
+  courses: CourseRow[];
+  favoritePlayers: string[];
 }
 export interface ActionResult { ok: boolean; message: string; say: string; pet: PetView; leveled: boolean; effect?: string[]; anim?: string; newBadges?: BadgeView[] }
 
@@ -219,7 +225,7 @@ export function defaultPet(): PetRow {
   };
 }
 export function defaultStore(): Store {
-  return { pet: defaultPet(), checkins: [], logs: [], chat: [], nextLogId: 1, nextChatId: 1, mistakes: [], nextMistakeId: 1, messages: [], nextMessageId: 1, outfit: { owned: [], equipped: {} }, hearts: { total: 0, byDate: {}, devices: {} }, countdowns: [], nextCountdownId: 1 };
+  return { pet: defaultPet(), checkins: [], logs: [], chat: [], nextLogId: 1, nextChatId: 1, mistakes: [], nextMistakeId: 1, messages: [], nextMessageId: 1, outfit: { owned: [], equipped: {} }, hearts: { total: 0, byDate: {}, devices: {} }, countdowns: [], nextCountdownId: 1, diary: [], nextDiaryId: 1, courses: [], nextCourseId: 1, favoritePlayers: [] };
 }
 
 /** 旧版简化站状态迁移：checkins 对象、bag 背包、coins/exp 一并保留，
@@ -395,6 +401,11 @@ export function normalizeStore(raw: unknown): Store {
     s.hearts = normalizeHearts(s.hearts);
     s.countdowns = normalizeCountdowns(s.countdowns);
     s.nextCountdownId = Math.max(1, Math.floor(Number(s.nextCountdownId) || 1));
+    s.diary = normalizeDiary(s.diary);
+    s.nextDiaryId = Math.max(1, Math.floor(Number(s.nextDiaryId) || 1));
+    s.courses = normalizeCourses(s.courses);
+    s.nextCourseId = Math.max(1, Math.floor(Number(s.nextCourseId) || 1));
+    s.favoritePlayers = normalizeFavoritePlayers(s.favoritePlayers);
     return s;
   }
   if (raw && typeof raw === "object") return migrateOldStore(raw as Record<string, unknown>);
@@ -417,6 +428,9 @@ export function stateFromStore(s: Store, isOwner: boolean, config?: PetConfigSta
     outfit: normalizeOutfit(s.outfit),
     hearts: { total: normalizeHearts(s.hearts).total, today: normalizeHearts(s.hearts).byDate[view.today] ?? 0 },
     countdowns: normalizeCountdowns(s.countdowns),
+    diary: normalizeDiary(s.diary).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id).slice(0, 30),
+    courses: normalizeCourses(s.courses).length ? normalizeCourses(s.courses) : DEFAULT_COURSES,
+    favoritePlayers: normalizeFavoritePlayers(s.favoritePlayers),
   };
 }
 
@@ -633,6 +647,155 @@ export function applyDeleteCountdown(s: Store, id: string): { ok: boolean; messa
   return s.countdowns.length < before
     ? { ok: true, message: "倒计时已删除。", countdowns: s.countdowns }
     : { ok: false, message: "没找到这个倒计时（内置节点不能删）。", countdowns: s.countdowns };
+}
+
+/* ---------- Pengu 心情日记：按真实状态生成，主人可编辑，访客只读 ---------- */
+export interface DiaryEntry { id: number; date: string; mood: number; emoji: string; text: string; source: "auto" | "owner" }
+export function normalizeDiary(raw: unknown): DiaryEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((x): x is Record<string, unknown> => !!x && typeof x === "object")
+    .map((x) => ({
+      id: Math.max(1, Math.floor(Number(x.id) || 1)),
+      date: typeof x.date === "string" ? x.date : "",
+      mood: clamp100(Number(x.mood) || 0),
+      emoji: typeof x.emoji === "string" ? x.emoji.slice(0, 4) : "🐧",
+      text: typeof x.text === "string" ? x.text.trim().slice(0, 500) : "",
+      source: x.source === "owner" ? "owner" as const : "auto" as const,
+    }))
+    .filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x.date) && x.text)
+    .slice(0, 90);
+}
+export function diaryEmoji(mood: number, angry: boolean): string {
+  if (angry) return "😤";
+  return mood >= 85 ? "🥳" : mood >= 70 ? "😊" : mood >= 50 ? "🐧" : mood >= 30 ? "🥺" : "😢";
+}
+export function composeDiaryText(s: Store, today: string): string {
+  const pet = s.pet;
+  const checked = s.checkins.includes(today);
+  const todayLogs = s.logs.filter((l) => l.date === today);
+  const heartsToday = normalizeHearts(s.hearts).byDate[today] ?? 0;
+  const wearing = OUTFITS.filter((x) => normalizeOutfit(s.outfit).equipped[x.slot] === x.id).map((x) => x.name);
+  const parts: string[] = [];
+  parts.push(pet.angry ? "今天有点生气，因为学习任务还没完成，我在冰面上跺了好久脚。" :
+    pet.mood >= 85 ? "今天心情超好，滑冰都带风！" :
+    pet.mood >= 70 ? "今天心情不错，陪主人学习很有劲。" :
+    pet.mood >= 50 ? "今天心情平平，陪主人慢慢推进。" : "今天有点没精神，需要主人陪陪我。");
+  parts.push(checked ? "主人今天完成了学习打卡，金币和食物都到账啦。" : "主人今天还没打卡，我在旁边小声催他。");
+  if (todayLogs.length) parts.push(`今天记了 ${todayLogs.length} 篇学习日志：《${todayLogs.map((l) => l.title).join("》《")}》，我都背下来啦。`);
+  else parts.push("今天还没有新的学习日志，我的知识库在等投喂。");
+  if (heartsToday > 0) parts.push(`收到了 ${heartsToday} 颗访客爱心，心里暖暖的。`);
+  if (wearing.length) parts.push(`今天穿了${wearing.join("、")}，好看吗？`);
+  parts.push(`现在饱腹 ${Math.round(pet.hunger)}、心情 ${Math.round(pet.mood)}、精力 ${Math.round(pet.energy)}，金币 ${pet.coins} 枚。明天也要一起进步！`);
+  return parts.join("");
+}
+export function applyGenerateDiary(s: Store, today: string): { ok: boolean; message: string; diary: DiaryEntry[] } {
+  const { pet } = refreshStore(s);
+  s.diary = normalizeDiary(s.diary);
+  const existing = s.diary.find((d) => d.date === today);
+  if (existing?.source === "owner") {
+    return { ok: false, message: "今天的日记主人已经亲手改过啦，不覆盖。", diary: s.diary };
+  }
+  const entry: DiaryEntry = {
+    id: existing?.id ?? (s.nextDiaryId ?? 1), date: today,
+    mood: Math.round(pet.mood), emoji: diaryEmoji(pet.mood, Boolean(pet.angry)),
+    text: composeDiaryText(s, today), source: "auto",
+  };
+  if (!existing) s.nextDiaryId = (s.nextDiaryId ?? 1) + 1;
+  s.diary = [entry, ...s.diary.filter((d) => d.date !== today)].slice(0, 90);
+  return { ok: true, message: "Pengu 的今日心情日记写好啦 📔", diary: s.diary };
+}
+export function applyEditDiary(s: Store, id: number, text: string): { ok: boolean; message: string; diary: DiaryEntry[] } {
+  s.diary = normalizeDiary(s.diary);
+  const entry = s.diary.find((d) => d.id === id);
+  const t = text.trim().slice(0, 500);
+  if (!entry) return { ok: false, message: "没找到这篇日记。", diary: s.diary };
+  if (!t) return { ok: false, message: "日记内容不能为空。", diary: s.diary };
+  entry.text = t; entry.source = "owner";
+  return { ok: true, message: "日记已保存。", diary: s.diary };
+}
+export function applyDeleteDiary(s: Store, id: number): { ok: boolean; message: string; diary: DiaryEntry[] } {
+  s.diary = normalizeDiary(s.diary);
+  const before = s.diary.length;
+  s.diary = s.diary.filter((d) => d.id !== id);
+  return s.diary.length < before
+    ? { ok: true, message: "日记已删除。", diary: s.diary }
+    : { ok: false, message: "没找到这篇日记。", diary: s.diary };
+}
+
+/* ---------- 课程进度墙：主人编辑，访客只读 ---------- */
+export type CourseStatus = "todo" | "doing" | "done" | "paused";
+export interface CourseRow { id: number; title: string; provider: string; progress: number; status: CourseStatus; note: string }
+export const DEFAULT_COURSES: CourseRow[] = [
+  { id: 1, title: "Python + AI 大模型零基础到项目实战", provider: "黑马程序员 · B站", progress: 0, status: "todo", note: "第 1–2 周主线，12 月 28 日开工" },
+  { id: 2, title: "FastAPI 接口开发", provider: "黑马程序员 / 官方文档", progress: 0, status: "todo", note: "路由、Pydantic、接口文档" },
+  { id: 3, title: "C++ 算法刷题", provider: "代码随想录", progress: 0, status: "todo", note: "每天 1 道，兼顾考研复试机试" },
+  { id: 4, title: "SQL 与数据库", provider: "第 3–4 周计划", progress: 0, status: "todo", note: "增删改查、连接查询、索引" },
+  { id: 5, title: "RAG 知识库问答", provider: "第 7–9 周主项目", progress: 0, status: "todo", note: "文档切分、向量检索、引用来源" },
+];
+export function normalizeCourses(raw: unknown): CourseRow[] {
+  if (!Array.isArray(raw)) return [];
+  const statuses: CourseStatus[] = ["todo", "doing", "done", "paused"];
+  return raw.filter((x): x is Record<string, unknown> => !!x && typeof x === "object")
+    .map((x) => ({
+      id: Math.max(1, Math.floor(Number(x.id) || 1)),
+      title: typeof x.title === "string" ? x.title.trim().slice(0, 60) : "",
+      provider: typeof x.provider === "string" ? x.provider.trim().slice(0, 40) : "",
+      progress: Math.max(0, Math.min(100, Math.round(Number(x.progress) || 0))),
+      status: statuses.includes(x.status as CourseStatus) ? x.status as CourseStatus : "todo" as CourseStatus,
+      note: typeof x.note === "string" ? x.note.trim().slice(0, 80) : "",
+    }))
+    .filter((x) => x.title)
+    .slice(0, 30);
+}
+function materializeCourses(s: Store): CourseRow[] {
+  s.courses = normalizeCourses(s.courses);
+  if (!s.courses.length) {
+    s.courses = DEFAULT_COURSES.map((c) => ({ ...c }));
+    s.nextCourseId = Math.max(s.nextCourseId ?? 1, DEFAULT_COURSES.length + 1);
+  }
+  return s.courses;
+}
+export function applySaveCourse(s: Store, input: { id?: number; title: string; provider: string; progress: number; status: string; note: string }):
+  { ok: boolean; message: string; courses: CourseRow[] } {
+  const courses = materializeCourses(s);
+  const title = input.title.trim().slice(0, 60);
+  if (!title) return { ok: false, message: "课程名称不能为空。", courses };
+  const progress = Math.max(0, Math.min(100, Math.round(Number(input.progress) || 0)));
+  const status: CourseStatus = (["todo", "doing", "done", "paused"] as string[]).includes(input.status)
+    ? input.status as CourseStatus : progress >= 100 ? "done" : progress > 0 ? "doing" : "todo";
+  const row: CourseRow = {
+    id: input.id && courses.some((c) => c.id === input.id) ? input.id : (s.nextCourseId ?? courses.length + 1),
+    title, provider: input.provider.trim().slice(0, 40),
+    progress: status === "done" ? 100 : progress, status, note: input.note.trim().slice(0, 80),
+  };
+  if (input.id && courses.some((c) => c.id === input.id)) {
+    s.courses = courses.map((c) => c.id === row.id ? row : c);
+  } else {
+    if (courses.length >= 30) return { ok: false, message: "课程最多 30 门。", courses };
+    s.nextCourseId = row.id + 1;
+    s.courses = [...courses, row];
+  }
+  return { ok: true, message: `课程「${title}」已保存（${row.progress}%）`, courses: s.courses };
+}
+export function applyDeleteCourse(s: Store, id: number): { ok: boolean; message: string; courses: CourseRow[] } {
+  const courses = materializeCourses(s);
+  s.courses = courses.filter((c) => c.id !== id);
+  return s.courses.length < courses.length
+    ? { ok: true, message: "课程已删除。", courses: s.courses }
+    : { ok: false, message: "没找到这门课程。", courses };
+}
+
+export function normalizeFavoritePlayers(raw: unknown): string[] {
+  return Array.isArray(raw)
+    ? [...new Set(raw.filter((x): x is string => typeof x === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(x)))].slice(0, 40)
+    : [];
+}
+export function applyToggleFavoritePlayer(s: Store, id: string): { ok: boolean; message: string; favoritePlayers: string[]; collected: boolean } {
+  s.favoritePlayers = normalizeFavoritePlayers(s.favoritePlayers);
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) return { ok: false, message: "球员标识不正确。", favoritePlayers: s.favoritePlayers, collected: false };
+  const collected = !s.favoritePlayers.includes(id);
+  s.favoritePlayers = collected ? [...s.favoritePlayers, id] : s.favoritePlayers.filter((x) => x !== id);
+  return { ok: true, message: collected ? "球员卡已收藏 ⭐" : "已取消收藏。", favoritePlayers: s.favoritePlayers, collected };
 }
 
 /* ---------- 乐观更新预测（前端点击瞬间反馈，服务端结果为准） ----------

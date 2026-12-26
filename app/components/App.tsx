@@ -14,6 +14,7 @@ import { overallProgress, skillRadar, weeklyProgress } from "../lib/progress";
 import { matchdayReminder } from "../lib/henan";
 import { countdownViews } from "../lib/countdowns";
 import { festivalForDate } from "../lib/festivals";
+import { weeklyReport } from "../lib/weekly-report";
 
 type Page = "home" | "projects" | "log" | "about";
 
@@ -400,6 +401,69 @@ function FestivalBanner({ today }: { today: string }) {
   );
 }
 
+function MoodDiary({ state }: { state: State }) {
+  const queryClient = useQueryClient();
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["state"] });
+  const [notice, setNotice] = useState("");
+  const [editing, setEditing] = useState<number | null>(null);
+  const [draft, setDraft] = useState("");
+  const genMut = useMutation({ mutationFn: () => api.generateDiary(), onSuccess: (r) => { setNotice(r.message); invalidate(); } });
+  const editMut = useMutation({ mutationFn: (id: number) => api.editDiary({ id, text: draft.trim() }),
+    onSuccess: (r) => { setNotice(r.message); if (r.ok) setEditing(null); invalidate(); } });
+  const delMut = useMutation({ mutationFn: (id: number) => api.deleteDiary({ id }),
+    onSuccess: (r) => { setNotice(r.message); invalidate(); } });
+  const diary = state.diary ?? [];
+  return (
+    <section className="card mt-5 p-5" aria-label="Pengu 心情日记">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="font-display text-[22px]">📔 Pengu 心情日记</h2>
+        <span className="text-sm font-bold text-[var(--dim)]">按当天真实状态写，不编造</span>
+        {state.isOwner && (
+          <button type="button" disabled={genMut.isPending} onClick={() => genMut.mutate()}
+            className="ml-auto rounded-full bg-[var(--red)] px-3.5 py-1.5 text-sm font-extrabold text-white active:scale-95 disabled:opacity-50">
+            {genMut.isPending ? "写日记中…" : "生成今日日记"}
+          </button>
+        )}
+      </div>
+      {notice && <p role="status" className="mt-2 font-bold text-[var(--red)]">{notice}</p>}
+      {diary.length === 0 ? (
+        <p className="mt-3 font-bold text-[var(--dim)]">还没有日记。{state.isOwner ? "点「生成今日日记」，Pengu 会把今天的心情写下来。" : "等主人让 Pengu 写第一篇吧。"}</p>
+      ) : (
+        <ul className="mt-3 grid gap-2.5">
+          {diary.slice(0, 7).map((d) => (
+            <li key={d.id} className="rounded-2xl border-[1.5px] border-[var(--border)] bg-[var(--ice-soft)] px-4 py-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-2xl" aria-hidden>{d.emoji}</span>
+                <b>{d.date}</b>
+                <span className="chip">心情 {d.mood}</span>
+                <span className="chip">{d.source === "owner" ? "主人亲改" : "Pengu 自述"}</span>
+                {state.isOwner && editing !== d.id && (
+                  <span className="ml-auto flex gap-1.5">
+                    <button type="button" onClick={() => { setEditing(d.id); setDraft(d.text); }}
+                      className="rounded-full bg-[var(--surface)] px-2.5 py-1 text-[12px] font-extrabold text-[var(--dim)] active:scale-95">编辑</button>
+                    <button type="button" disabled={delMut.isPending} onClick={() => delMut.mutate(d.id)}
+                      className="rounded-full bg-[var(--surface)] px-2.5 py-1 text-[12px] font-extrabold text-[var(--red)] active:scale-95">删除</button>
+                  </span>
+                )}
+              </div>
+              {editing === d.id ? (
+                <div className="mt-2 grid gap-2">
+                  <textarea aria-label="编辑日记" value={draft} maxLength={500} rows={4} onChange={(e) => setDraft(e.target.value)}
+                    className="w-full rounded-xl border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-3 py-2 outline-none focus:border-[var(--red)]" />
+                  <span className="flex gap-2">
+                    <button type="button" disabled={editMut.isPending || !draft.trim()} onClick={() => editMut.mutate(d.id)} className="btn-red disabled:opacity-50">保存</button>
+                    <button type="button" onClick={() => setEditing(null)} className="btn-ghost">取消</button>
+                  </span>
+                </div>
+              ) : <p className="mt-1.5 leading-relaxed text-[var(--dim)]">{d.text}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 /* ================= Home ================= */
 function Home({ state, go }: { state: State; go: (p: Page) => void }) {
   const pet = state.pet;
@@ -549,6 +613,7 @@ function Home({ state, go }: { state: State; go: (p: Page) => void }) {
       </div>
 
       <CountdownCard state={state} />
+      <MoodDiary state={state} />
       <SectionTitle title="12 周路线图" sub="点任意一个阶段，看那几周学什么、产出什么" />
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="12 周路线图阶段">
         {ROAD.map((r, i) => (
@@ -1058,6 +1123,114 @@ function ProgressViz({ state }: { state: State }) {
   );
 }
 
+const COURSE_STATUS: Record<string, string> = { todo: "未开始", doing: "进行中", done: "已完成", paused: "暂停" };
+function CourseWall({ state }: { state: State }) {
+  const queryClient = useQueryClient();
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["state"] });
+  const [notice, setNotice] = useState("");
+  const [editing, setEditing] = useState<number | null>(null);
+  const [form, setForm] = useState({ title: "", provider: "", progress: 0, status: "todo", note: "" });
+  const saveMut = useMutation({
+    mutationFn: () => api.saveCourse({ id: editing ?? undefined, ...form }),
+    onSuccess: (r) => { setNotice(r.message); if (r.ok) { setEditing(null); setForm({ title: "", provider: "", progress: 0, status: "todo", note: "" }); invalidate(); } },
+    onError: () => setNotice("保存失败，再试一次。"),
+  });
+  const delMut = useMutation({ mutationFn: (id: number) => api.deleteCourse({ id }),
+    onSuccess: (r) => { setNotice(r.message); invalidate(); } });
+  const courses = state.courses ?? [];
+  const avg = courses.length ? Math.round(courses.reduce((n, c) => n + c.progress, 0) / courses.length) : 0;
+  const inputCls = "w-full rounded-xl border-[1.5px] border-[var(--border)] bg-[var(--surface2)] px-3 py-2 outline-none focus:border-[var(--red)]";
+  return (
+    <section className="card mt-5 p-5" aria-label="课程进度墙">
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <h2 className="font-display text-[22px]">🎓 课程进度墙</h2>
+        <span className="text-sm font-bold text-[var(--dim)]">{courses.length} 门课 · 平均进度 {avg}%{state.isOwner ? "" : " · 访客只读"}</span>
+      </div>
+      {notice && <p role="status" className="mt-2 font-bold text-[var(--red)]">{notice}</p>}
+      <ul className="mt-3 grid gap-2.5 sm:grid-cols-2">
+        {courses.map((c) => (
+          <li key={c.id} className="rounded-2xl border-[1.5px] border-[var(--border)] px-4 py-3">
+            <div className="flex items-start gap-2">
+              <div className="min-w-0 flex-1">
+                <b className="block">{c.title}</b>
+                <small className="font-bold text-[var(--dim)]">{c.provider}{c.note ? ` · ${c.note}` : ""}</small>
+              </div>
+              <span className="chip shrink-0" style={c.status === "done" ? { background: "var(--green-soft)" } : c.status === "doing" ? { background: "var(--amber-soft)" } : undefined}>
+                {COURSE_STATUS[c.status] ?? c.status}
+              </span>
+            </div>
+            <div className="mt-2 flex items-center gap-2">
+              <span className="h-3 flex-1 overflow-hidden rounded-full bg-[var(--surface2)]" role="progressbar" aria-valuenow={c.progress} aria-valuemin={0} aria-valuemax={100} aria-label={`${c.title} 进度`}>
+                <span className="block h-full rounded-full bg-[var(--green)] transition-all" style={{ width: `${c.progress}%` }} />
+              </span>
+              <b className="font-round">{c.progress}%</b>
+            </div>
+            {state.isOwner && (
+              <span className="mt-2 flex gap-1.5">
+                <button type="button" onClick={() => { setEditing(c.id); setForm({ title: c.title, provider: c.provider, progress: c.progress, status: c.status, note: c.note }); }}
+                  className="rounded-full bg-[var(--surface2)] px-2.5 py-1 text-[12px] font-extrabold text-[var(--dim)] active:scale-95">编辑进度</button>
+                <button type="button" disabled={delMut.isPending} onClick={() => delMut.mutate(c.id)}
+                  className="rounded-full bg-[var(--surface2)] px-2.5 py-1 text-[12px] font-extrabold text-[var(--red)] active:scale-95">删除</button>
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {state.isOwner && (
+        <form className="mt-3 grid gap-2 rounded-2xl bg-[var(--surface2)] p-3 sm:grid-cols-2"
+          onSubmit={(e) => { e.preventDefault(); if (form.title.trim()) saveMut.mutate(); }}>
+          <input aria-label="课程名称" value={form.title} maxLength={60} placeholder="课程名称" onChange={(e) => setForm({ ...form, title: e.target.value })} className={inputCls} />
+          <input aria-label="课程来源" value={form.provider} maxLength={40} placeholder="来源/老师，如：黑马程序员" onChange={(e) => setForm({ ...form, provider: e.target.value })} className={inputCls} />
+          <label className="flex items-center gap-2 font-bold text-[var(--dim)]">
+            进度 {form.progress}%
+            <input aria-label="课程进度" type="range" min={0} max={100} step={5} value={form.progress}
+              onChange={(e) => setForm({ ...form, progress: Number(e.target.value) })} className="flex-1" />
+          </label>
+          <select aria-label="课程状态" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} className={inputCls}>
+            <option value="todo">未开始</option><option value="doing">进行中</option>
+            <option value="done">已完成</option><option value="paused">暂停</option>
+          </select>
+          <input aria-label="课程备注" value={form.note} maxLength={80} placeholder="备注（可空）" onChange={(e) => setForm({ ...form, note: e.target.value })} className={inputCls} />
+          <span className="flex gap-2">
+            <button type="submit" disabled={saveMut.isPending || !form.title.trim()} className="btn-red disabled:opacity-50">{editing ? "保存修改" : "添加课程"}</button>
+            {editing && <button type="button" onClick={() => { setEditing(null); setForm({ title: "", provider: "", progress: 0, status: "todo", note: "" }); }} className="btn-ghost">取消</button>}
+          </span>
+        </form>
+      )}
+    </section>
+  );
+}
+
+function WeeklyReport({ state }: { state: State }) {
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const report = weeklyReport({
+    today: state.pet.today, checkins: state.checkins, logs: state.logs,
+    badges: state.badges, stats: state.stats, mistakes: state.mistakes,
+    hearts: state.hearts, pet: state.pet, courses: state.courses,
+  });
+  const copy = async () => {
+    const ok = await copyText(report);
+    setCopied(ok);
+    window.setTimeout(() => setCopied(false), 3000);
+  };
+  return (
+    <section className="card mt-5 p-5" aria-label="AI 周报">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="font-display text-[22px]">🗞️ AI 周报</h2>
+        <span className="text-sm font-bold text-[var(--dim)]">最近 7 天真实数据汇总，可复制 Markdown</span>
+        <span className="ml-auto flex gap-2">
+          <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="btn-ghost">{open ? "收起" : "预览周报"}</button>
+          <button type="button" onClick={copy} className="btn-red">{copied ? "已复制 ✓" : "复制周报"}</button>
+        </span>
+      </div>
+      {open && (
+        <pre className="mt-3 max-h-[420px] overflow-auto whitespace-pre-wrap rounded-2xl bg-[var(--surface2)] p-4 text-sm leading-relaxed">{report}</pre>
+      )}
+    </section>
+  );
+}
+
 function StudyLog({ state }: { state: State }) {
   const pet = state.pet;
   const checked = useMemo(() => new Set(state.checkins), [state.checkins]);
@@ -1166,6 +1339,8 @@ function StudyLog({ state }: { state: State }) {
       </div>
 
       <ProgressViz state={state} />
+      <CourseWall state={state} />
+      <WeeklyReport state={state} />
 
       <div className="mt-6 flex flex-wrap items-center gap-2">
         {["全部", "Python", "FastAPI", "AI", "C++ 算法", "复盘"].map((t) => (
@@ -1593,6 +1768,95 @@ function HenanMatches({ today }: { today: string }) {
   );
 }
 
+interface HenanPlayer { id: string; name: string; altName: string; position: string; number: string; nationality: string; born: string; height: string; weight: string; thumb: string }
+function PlayerCards({ state }: { state: State }) {
+  const queryClient = useQueryClient();
+  const [filter, setFilter] = useState("全部");
+  const [notice, setNotice] = useState("");
+  const q = useQuery({
+    queryKey: ["henan-players"],
+    queryFn: async (): Promise<HenanPlayer[]> => {
+      const res = await fetch("/api/henan");
+      const data = await res.json();
+      if (!res.ok || !data?.ok) throw new Error("players fetch failed");
+      return (data.data.players ?? []) as HenanPlayer[];
+    },
+    staleTime: 6 * 60 * 60 * 1000, retry: 1,
+  });
+  const favMut = useMutation({
+    mutationFn: (id: string) => api.toggleFavoritePlayer({ id }),
+    onSuccess: (r) => { setNotice(r.message); queryClient.invalidateQueries({ queryKey: ["state"] }); },
+    onError: () => setNotice("收藏失败，主人解锁后再试。"),
+  });
+  const players = q.data ?? [];
+  const positions = ["全部", ...Array.from(new Set(players.map((x) => x.position).filter(Boolean)))];
+  const shown = players.filter((x) => filter === "全部" || x.position === filter);
+  const favorites = new Set(state.favoritePlayers ?? []);
+  return (
+    <section className="card mt-5 p-5" aria-label="河南队球员卡收藏">
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <h2 className="font-display text-[22px]">🃏 河南队球员卡</h2>
+        <span className="text-sm font-bold text-[var(--dim)]">
+          数据源 TheSportsDB 收录 {players.length} 人（可能不完整/滞后，不编造）· 已收藏 {favorites.size} 张
+        </span>
+      </div>
+      {notice && <p role="status" className="mt-2 font-bold text-[var(--red)]">{notice}</p>}
+      {q.isLoading && <p className="mt-3 font-bold text-[var(--dim)]">Pengu 正在翻球员卡…⚽</p>}
+      {q.isError && <p className="mt-3 font-bold text-[var(--dim)]">球员数据暂时拉不到，不编造名单。</p>}
+      {!q.isLoading && players.length === 0 && !q.isError && (
+        <p className="mt-3 font-bold text-[var(--dim)]">数据源暂时没有球员名单。</p>
+      )}
+      {players.length > 0 && (
+        <>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {positions.map((pos) => (
+              <button key={pos} type="button" aria-pressed={filter === pos} onClick={() => setFilter(pos)}
+                className={`rounded-full px-3 py-1 text-[13px] font-extrabold ${filter === pos ? "bg-[var(--red)] text-white" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>{pos}</button>
+            ))}
+          </div>
+          <ul className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {shown.map((player) => {
+              const collected = favorites.has(player.id);
+              return (
+                <li key={player.id} className={`relative overflow-hidden rounded-2xl border-[1.5px] px-4 py-3 ${collected ? "border-[var(--amber)] bg-[var(--amber-soft)]" : "border-[var(--border)] bg-[var(--ice-soft)]"}`}>
+                  <div className="flex items-start gap-3">
+                    {player.thumb ? (
+                      <img decoding="async" loading="lazy" src={player.thumb} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" />
+                    ) : (
+                      <span aria-hidden className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-[var(--red-soft)] font-display text-xl text-[var(--red)]">
+                        {player.number || "⚽"}
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <b className="block truncate">{player.altName || player.name}</b>
+                      {player.altName && <small className="block truncate font-bold text-[var(--dim)]">{player.name}</small>}
+                      <small className="font-bold text-[var(--dim)]">
+                        {player.number ? `#${player.number} · ` : ""}{player.position || "位置未收录"}
+                        {player.nationality ? ` · ${player.nationality}` : ""}
+                      </small>
+                      <small className="block font-bold text-[var(--dim)]">
+                        {[player.born && `生于 ${player.born}`, player.height, player.weight].filter(Boolean).join(" · ") || "资料未收录"}
+                      </small>
+                    </div>
+                    <button type="button" disabled={favMut.isPending || !state.isOwner}
+                      aria-label={collected ? `取消收藏 ${player.name}` : `收藏 ${player.name}`}
+                      aria-pressed={collected}
+                      title={state.isOwner ? (collected ? "取消收藏" : "收藏这张卡") : "主人解锁后可收藏"}
+                      onClick={() => favMut.mutate(player.id)}
+                      className="shrink-0 rounded-full bg-[var(--surface)] px-2.5 py-1 text-lg leading-none active:scale-95 disabled:opacity-60">
+                      {collected ? "⭐" : "☆"}
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
 /* ================= 访客留言板（功能 6/6） ================= */
 function MessageBoard({ state }: { state: State }) {
   const queryClient = useQueryClient();
@@ -1796,6 +2060,8 @@ function About({ state }: { state: State }) {
           </a>
         </div>
       )}
+
+      <PlayerCards state={state} />
 
       <MessageBoard state={state} />
 

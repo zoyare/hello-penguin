@@ -10,7 +10,7 @@ import {
   applyAddMistake, applyUpdateMistake, applyDeleteMistake, applyReviewMistake,
   applySubmitMessage, applyApproveMessage, applyDeleteMessage,
   evaluateBadges, badgeMetrics, isLocalFastQuestion, isInScopeQuestion, refusalReply,
-  defaultStore, inventoryText, applyAddCountdown, applyDeleteCountdown, applyGiveHeart, localReply, normalizeHearts, normalizeOutfit, OUTFITS, normalizeStore, refreshStore,
+  defaultStore, inventoryText, applyAddCountdown, applyDeleteCountdown, applyDeleteCourse, applyDeleteDiary, applyEditDiary, applyGenerateDiary, applySaveCourse, applyToggleFavoritePlayer, applyGiveHeart, localReply, normalizeHearts, normalizeOutfit, OUTFITS, normalizeStore, refreshStore,
   stateFromStore, toView,
   type ActionResult, type ChatRow, type FoodKey, type LogRow, type PlayKey,
   type State, type Store,
@@ -536,10 +536,10 @@ export function validateImportStore(raw: unknown): Store {
   const extra = normalizeStore({ pet, checkins, logs, chat, nextLogId, nextChatId, quiz, stats, badges,
     mistakes: Array.isArray(s.mistakes) ? s.mistakes : [], nextMistakeId: s.nextMistakeId,
     messages: Array.isArray(s.messages) ? s.messages : [], nextMessageId: s.nextMessageId,
-    outfit: normalizeOutfit(s.outfit), hearts: normalizeHearts(s.hearts), countdowns: s.countdowns, nextCountdownId: s.nextCountdownId });
+    outfit: normalizeOutfit(s.outfit), hearts: normalizeHearts(s.hearts), countdowns: s.countdowns, nextCountdownId: s.nextCountdownId, diary: s.diary, nextDiaryId: s.nextDiaryId, courses: s.courses, nextCourseId: s.nextCourseId, favoritePlayers: s.favoritePlayers });
   return { pet, checkins: checkins as string[], logs, chat, nextLogId, nextChatId, quiz, stats, badges,
     mistakes: extra.mistakes, nextMistakeId: extra.nextMistakeId,
-    messages: extra.messages, nextMessageId: extra.nextMessageId, outfit: extra.outfit, hearts: extra.hearts, countdowns: extra.countdowns, nextCountdownId: extra.nextCountdownId };
+    messages: extra.messages, nextMessageId: extra.nextMessageId, outfit: extra.outfit, hearts: extra.hearts, countdowns: extra.countdowns, nextCountdownId: extra.nextCountdownId, diary: extra.diary, nextDiaryId: extra.nextDiaryId, courses: extra.courses, nextCourseId: extra.nextCourseId, favoritePlayers: extra.favoritePlayers };
 }
 
 export interface ImportResult {
@@ -802,6 +802,35 @@ export async function executePetAction(
     case "deleteCountdown": {
       const id = strArg(args, "id", 40);
       return transact((store) => ({ result: applyDeleteCountdown(store, id) }));
+    }
+    case "generateDiary":
+      return transact((store) => ({ result: applyGenerateDiary(store, shanghaiDate()) }));
+    case "editDiary": {
+      const id = Math.floor(Number(args.id));
+      const text = strArg(args, "text", 500);
+      return transact((store) => ({ result: applyEditDiary(store, id, text) }));
+    }
+    case "deleteDiary": {
+      const id = Math.floor(Number(args.id));
+      return transact((store) => ({ result: applyDeleteDiary(store, id) }));
+    }
+    case "saveCourse": {
+      return transact((store) => ({ result: applySaveCourse(store, {
+        id: Math.floor(Number(args.id)) || undefined,
+        title: strArg(args, "title", 60),
+        provider: typeof args.provider === "string" ? args.provider.slice(0, 40) : "",
+        progress: Number(args.progress) || 0,
+        status: typeof args.status === "string" ? args.status : "",
+        note: typeof args.note === "string" ? args.note.slice(0, 80) : "",
+      }) }));
+    }
+    case "deleteCourse": {
+      const id = Math.floor(Number(args.id));
+      return transact((store) => ({ result: applyDeleteCourse(store, id) }));
+    }
+    case "toggleFavoritePlayer": {
+      const id = strArg(args, "id", 40);
+      return transact((store) => ({ result: applyToggleFavoritePlayer(store, id) }));
     }
     case "setReminder": {
       const time = strArg(args, "time", 10);
