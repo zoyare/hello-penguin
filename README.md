@@ -1,5 +1,13 @@
 # Hello, Penguin 🐧
 
+**Live Demo：https://www.hellopengu.bond**
+
+![Hello, Penguin 站点截图](https://www.hellopengu.bond/og.png)
+
+> 演示 GIF 待补（将用真实界面录制，不使用生成图冒充）。
+
+**English summary:** Hello, Penguin is zoyare's personal website — a cute penguin-themed site combining an internship portfolio with a learning log. A pet penguin named Pengu lives on the page: finish the daily study check-in to earn coins and food to feed it, and it gets angry if you skip a day. Built with Next.js 15 + React 19, Supabase and Vercel. Live at https://www.hellopengu.bond.
+
 zoyare 的个人网站：可爱企鹅风，兼顾实习展示与学习记录。页面里住着一只宠物小企鹅——先完成每天的学习任务打卡，才能领金币和食物喂它；漏打卡它会生气。
 
 - GitHub：https://github.com/zoyare
@@ -133,3 +141,7 @@ vercel --prod
 - 功能 6 访客留言板：关于我页留言，待主人 PIN 审核后显示；IP 限流（3 条/小时）、长度/敏感词/多链接/刷屏过滤、蜜罐防机器人。
 - 功能 4–6 已推送部署上线。
 - 六个优化：SEO/分享卡片（OG/Twitter/sitemap/robots）、PWA（manifest+SW 离线静态缓存，API 不缓存）、性能（压缩/缓存头/图片异步解码/字体预连接）、简历 PDF 下载（关于我页）、中英文切换（默认中文，Pengu 聊天跟随）、访问统计（主人 PIN 可见，只计数不存 IP）。
+
+## 版权
+
+© 2026 zoyare. All rights reserved. 保留全部权利。
