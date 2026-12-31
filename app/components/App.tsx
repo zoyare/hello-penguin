@@ -684,8 +684,8 @@ function Home({ state, go }: { state: State; go: (p: Page) => void }) {
         </div>
       </div>
 
-      <SectionTitle title="12 周路线图" sub="点任意一个阶段，看那几周学什么、产出什么" />
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="12 周路线图阶段">
+      <SectionTitle title="学习路线 · 五大模块" sub="核心语法 → AI应用 → 爬虫 → 数据分析 → Web，点任意模块看学什么、产出什么" />
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="学习路线五大模块">
         {ROAD.map((r, i) => (
           <button key={r.wk} type="button" role="tab" aria-selected={roadIdx === i}
             onClick={() => setRoadIdx(i)}
